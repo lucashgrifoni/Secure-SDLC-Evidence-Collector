@@ -66,10 +66,15 @@ output/
 /artifacts/
 .bundles/
 *.bundle.json
-# Keep committed dogfood bundle outputs so the repo ships with reproducible
-# self-audit evidence. Users' own outputs remain ignored.
-!examples/*/output/
-!examples/*/output/**
+examples/*/output/
+examples/labs/*/artifacts/*.sarif
+examples/labs/*/artifacts/sbom.cdx.json
+examples/labs/*/logs/*.log
+examples/self_release/artifacts/*.sarif
+examples/self_release/artifacts/sbom.cdx.json
+examples/self_release/artifacts/junit.xml
+examples/self_release/attestations/release_approval.yaml
+
 
 # Env files
 .env
