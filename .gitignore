@@ -64,6 +64,10 @@ Thumbs.db
 # Project outputs
 output/
 /artifacts/
+
+# mkdocs build output (site_dir in mkdocs.yml)
+site/
+site-docs/
 .bundles/
 *.bundle.json
 examples/*/output/
