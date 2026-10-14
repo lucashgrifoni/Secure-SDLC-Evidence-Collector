@@ -95,3 +95,11 @@ examples/self_release/attestations/release_approval.yaml
 .env.*
 !.env.example
 gitpage/node_modules/
+
+# Local OpenWiki integration and generated scheduling scaffold
+/.agents/skills/openwiki/
+/.codex/
+/.github/workflows/openwiki-update.yml
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
