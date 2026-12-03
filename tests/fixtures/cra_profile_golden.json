@@ -80,9 +80,9 @@
       "1",
       "v26"
     ],
-    "srp_glossary_date": "2026-10-21",
+    "srp_glossary_date": "2026-11-27",
     "srp_glossary_url": "https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2",
-    "srp_glossary_version": "1.6",
+    "srp_glossary_version": "1.7",
     "submission_status": "not_submitted"
   },
   "incident_bare": {
@@ -171,9 +171,9 @@
     "srp_declared_field_ids": [
       "1"
     ],
-    "srp_glossary_date": "2026-10-21",
+    "srp_glossary_date": "2026-11-27",
     "srp_glossary_url": "https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2",
-    "srp_glossary_version": "1.6",
+    "srp_glossary_version": "1.7",
     "submission_status": "not_submitted"
   },
   "incident_full": {
@@ -250,9 +250,9 @@
       "i37",
       "i38"
     ],
-    "srp_glossary_date": "2026-10-21",
+    "srp_glossary_date": "2026-11-27",
     "srp_glossary_url": "https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2",
-    "srp_glossary_version": "1.6",
+    "srp_glossary_version": "1.7",
     "submission_status": "not_submitted"
   },
   "no_context": {
@@ -290,9 +290,9 @@
       }
     },
     "reporting_obligation_start": "2026-09-11",
-    "srp_glossary_date": "2026-10-21",
+    "srp_glossary_date": "2026-11-27",
     "srp_glossary_url": "https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2",
-    "srp_glossary_version": "1.6",
+    "srp_glossary_version": "1.7",
     "submission_status": "not_submitted"
   },
   "vulnerability_bare": {
@@ -378,9 +378,9 @@
     "srp_declared_field_ids": [
       "1"
     ],
-    "srp_glossary_date": "2026-10-21",
+    "srp_glossary_date": "2026-11-27",
     "srp_glossary_url": "https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2",
-    "srp_glossary_version": "1.6",
+    "srp_glossary_version": "1.7",
     "submission_status": "not_submitted"
   },
   "vulnerability_full": {
@@ -457,9 +457,9 @@
       "v22",
       "v26"
     ],
-    "srp_glossary_date": "2026-10-21",
+    "srp_glossary_date": "2026-11-27",
     "srp_glossary_url": "https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2",
-    "srp_glossary_version": "1.6",
+    "srp_glossary_version": "1.7",
     "submission_status": "not_submitted"
   }
 }

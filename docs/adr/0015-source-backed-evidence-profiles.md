@@ -67,3 +67,6 @@ rewords the KSI-SCR-MIT statement into the passive voice without changing what
 it asks; the SP 800-53 references of the six KSIs are unchanged. The SRP table
 follows ENISA glossary 1.6 (21 October 2026): optional field 7a is accepted,
 i38 is no longer required at 72h and v26a is required at no stage.
+
+Update 2026-12-03: the SRP table follows ENISA glossary 1.7 (27 November
+2026), which keeps the 1.6 field ids and per-stage requirements.

@@ -8,9 +8,10 @@ field moved. ``profiles._cra_metadata`` only computes set differences.
 
 A stage repeats the fields of the stage before it, because a later report
 still needs them. Glossary 1.5 marked them "By default copied from previous
-step"; 1.6 shows the common fields as N/A at 72h and in the final report and
-keeps that wording only for v26a and i31. The carry-over is this project's
-reading of a report that updates the earlier one, not a glossary statement.
+step"; 1.6 and 1.7 show the common fields as N/A at 72h and in the final
+report and keep that wording only for v26a and i31. The carry-over is this
+project's reading of a report that updates the earlier one, not a glossary
+statement.
 """
 
 from __future__ import annotations
@@ -44,12 +45,14 @@ def _ids(*ids: str) -> frozenset[str]:
 _COMMON = ("1", "2", "3", "4", "5", "6", "7")
 
 SRP_GLOSSARY = SrpGlossary(
-    # "CRA SRP Glossary Version 1.6. Last update: 21 October 2026". Against 1.5:
-    # new optional field 7a (Additional Information); i38 is Optional at 72h
-    # (was Required); v26a is Optional in the early warning and "By default
-    # copied from previous step" at 72h, so no stage requires it any more.
-    version="1.6",
-    date="2026-10-21",
+    # "CRA SRP Glossary Version 1.7. Last update: 27 November 2026". It keeps
+    # the 1.6 field ids and each stage's "Required" column, so the table below
+    # is unchanged. 1.6 against 1.5: new optional field 7a (Additional
+    # Information); i38 is Optional at 72h (was Required); v26a is Optional in
+    # the early warning and "By default copied from previous step" at 72h, so
+    # no stage requires it any more.
+    version="1.7",
+    date="2026-11-27",
     url="https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2",
     reporter_field_ids=frozenset(
         [str(i) for i in range(1, 19)]
