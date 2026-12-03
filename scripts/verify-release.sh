@@ -39,25 +39,35 @@ step() { printf '\n=== %s ===\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
 step "Download release assets"
-curl -fsSL "$BASE/$WHEEL" -o "$WHEEL"
-curl -fsSL "$BASE/$WHEEL.sig" -o "$WHEEL.sig"
-curl -fsSL "$BASE/$WHEEL.pem" -o "$WHEEL.pem"
-curl -fsSL "$BASE/$SDIST" -o "$SDIST"
-curl -fsSL "$BASE/$SDIST.sig" -o "$SDIST.sig"
-curl -fsSL "$BASE/$SDIST.pem" -o "$SDIST.pem"
-curl -fsSL "$BASE/bundle.json" -o bundle.json
-curl -fsSL "$BASE/bundle.json.sig" -o bundle.json.sig
-curl -fsSL "$BASE/bundle.json.pem" -o bundle.json.pem
+# checksums.txt names every signed release file, so the download list follows
+# it instead of a fixed list that misses files added later (the SBOM). It is
+# not verified yet, so a name must be a plain file name before it is fetched.
 curl -fsSL "$BASE/checksums.txt" -o checksums.txt
+SIGNED=()
+while read -r _ name; do
+  name="${name#\*}"
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] \
+    || fail "unexpected file name in checksums.txt: $name"
+  SIGNED+=("$name")
+done < checksums.txt
+[ "${#SIGNED[@]}" -gt 0 ] || fail "checksums.txt lists no files"
+for blob in "${SIGNED[@]}"; do
+  curl -fsSL "$BASE/$blob" -o "$blob"
+  curl -fsSL "$BASE/$blob.sig" -o "$blob.sig"
+  curl -fsSL "$BASE/$blob.pem" -o "$blob.pem"
+done
+for required in "$WHEEL" "$SDIST" bundle.json; do
+  [ -f "$required" ] || fail "checksums.txt does not list $required"
+done
 ls -la
 
 step "SHA-256 checksums match the published checksums.txt"
 sha256sum --check checksums.txt || fail "checksum mismatch"
 
-step "cosign verify-blob (wheel + sdist + bundle)"
+step "cosign verify-blob (every file in checksums.txt)"
 COSIGN_IDENTITY_REGEX="https://github.com/${OWNER}/${REPO}"
 COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
-for blob in "$WHEEL" "$SDIST" bundle.json; do
+for blob in "${SIGNED[@]}"; do
   cosign verify-blob \
     --certificate "$blob.pem" \
     --signature "$blob.sig" \
@@ -103,8 +113,14 @@ step "Fresh venv install from PyPI (pinned to the verified wheel)"
 # release being verified (expected when checking an old tag whose dependency
 # ranges have since moved).
 python -m venv venv
-# shellcheck disable=SC1091
-. venv/bin/activate
+# Linux and macOS put the activate script in bin/, Windows (Git Bash) in Scripts/.
+if [ -f venv/bin/activate ]; then
+  # shellcheck disable=SC1091
+  . venv/bin/activate
+else
+  # shellcheck disable=SC1091
+  . venv/Scripts/activate
+fi
 python -m pip install --quiet --require-hashes -r "$REQUIREMENTS/pip.txt"
 python -m pip install --quiet --require-hashes -r "$REQUIREMENTS/runtime.txt"
 printf '%s==%s --hash=sha256:%s\n' "$PYPI_NAME" "$PKG_VERSION" \
