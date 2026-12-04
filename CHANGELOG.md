@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.3.3](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.2...v4.3.3) (2026-12-04)
+
+
+### CI
+
+* **release:** verify every file in checksums.txt and run on Windows ([#248](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/248)) ([156a9df](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/156a9df64ac8c949bccf34e9b20b131c1a82f020))
+
 ## [4.3.2](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.1...v4.3.2) (2026-12-03)
 
 
