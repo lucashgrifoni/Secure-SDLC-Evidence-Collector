@@ -6,6 +6,20 @@ top. [CHANGELOG.md](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collec
 lists every change. The [4.0.0](#400) and [3.0.0](#300) migrations are at the
 end of this page.
 
+## 4.3.3
+
+### Opt-in profiles
+
+- **`--profile fedramp-20x` and `catalog-fedramp-cr26.yaml`**: the CR26 pin
+  moves from 2026.11.02.01 to version 33 (commit `43e916b3`).
+  `metadata.fedramp.ruleset_version` is `33`; `metadata.fedramp.ruleset_commit`,
+  the catalog descriptions and `catalog.sha256` change. Version 33 adds
+  `varies_by_class` to the six KSIs and keeps their statements, so evidence
+  rules and verdicts do not change.
+- Bundles produced with this profile or that catalog get new structural
+  digests. Re-pin `verify --expected` after regenerating them. The default
+  catalog and runs without `--profile` are unchanged.
+
 ## 4.3.2
 
 ### Opt-in profiles

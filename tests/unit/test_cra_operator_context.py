@@ -196,8 +196,8 @@ def test_fedramp_does_not_invent_a_retention_policy() -> None:
         .metadata["fedramp"]
     )
     assert "retention_years" not in fedramp
-    assert fedramp["ruleset_version"] == "2026.11.02.01"
-    assert fedramp["ruleset_commit"] == "64fa769510416fa75fd00a4689466094265b8083"
+    assert fedramp["ruleset_version"] == "33"
+    assert fedramp["ruleset_commit"] == "43e916b3ad2c2a82b1bc682df894ec10de25f195"
     assert fedramp["class"] is None
 
 
