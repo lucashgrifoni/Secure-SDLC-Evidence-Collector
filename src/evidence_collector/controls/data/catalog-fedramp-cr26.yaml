@@ -1,7 +1,8 @@
 # Opt-in partial release evidence for selected actual FedRAMP CR26 KSIs.
 # This is a supporting evidence catalog, not a KSI compliance verdict.
 # It is class-agnostic: --fedramp-class does not change which KSIs are evaluated,
-# and none of these six KSIs is in the Class A mandatory set (CR26 FRC-CLA-MFR).
+# and CR26 version 33 marks each of these six KSIs MAY for Class A and MUST for
+# Classes B, C and D (varies_by_class).
 controls:
 - control_id: KSI-SCR-MIT
   framework: ORG_INTERNAL
@@ -9,7 +10,7 @@ controls:
   description: 'Partial, project-defined release evidence mapping to FedRAMP CR26 KSI-SCR-MIT. Presence
     of these records cannot establish persistent measures, automation, cryptographic verification,
     independent assessment, or authorization. Review relevance, scope, frequency, and effectiveness
-    separately. Source: FedRAMP/rules 2026.11.02.01, commit 64fa769510416fa75fd00a4689466094265b8083.'
+    separately. Source: FedRAMP/rules 33, commit 43e916b3ad2c2a82b1bc682df894ec10de25f195.'
   criticality: high
   required_evidence_types:
   - sbom
@@ -22,7 +23,7 @@ controls:
   description: 'Partial, project-defined release evidence mapping to FedRAMP CR26 KSI-SCR-MON. Presence
     of these records cannot establish persistent measures, automation, cryptographic verification,
     independent assessment, or authorization. Review relevance, scope, frequency, and effectiveness
-    separately. Source: FedRAMP/rules 2026.11.02.01, commit 64fa769510416fa75fd00a4689466094265b8083.'
+    separately. Source: FedRAMP/rules 33, commit 43e916b3ad2c2a82b1bc682df894ec10de25f195.'
   criticality: high
   required_evidence_types:
   - sca_scan
@@ -34,7 +35,7 @@ controls:
   description: 'Partial, project-defined release evidence mapping to FedRAMP CR26 KSI-CMT-VTD. Presence
     of these records cannot establish persistent measures, automation, cryptographic verification,
     independent assessment, or authorization. Review relevance, scope, frequency, and effectiveness
-    separately. Source: FedRAMP/rules 2026.11.02.01, commit 64fa769510416fa75fd00a4689466094265b8083.'
+    separately. Source: FedRAMP/rules 33, commit 43e916b3ad2c2a82b1bc682df894ec10de25f195.'
   criticality: high
   required_evidence_types:
   - test_result
@@ -46,7 +47,7 @@ controls:
   description: 'Partial, project-defined release evidence mapping to FedRAMP CR26 KSI-PIY-RSD. Presence
     of these records cannot establish persistent measures, automation, cryptographic verification,
     independent assessment, or authorization. Review relevance, scope, frequency, and effectiveness
-    separately. Source: FedRAMP/rules 2026.11.02.01, commit 64fa769510416fa75fd00a4689466094265b8083.'
+    separately. Source: FedRAMP/rules 33, commit 43e916b3ad2c2a82b1bc682df894ec10de25f195.'
   criticality: high
   required_evidence_types:
   - threat_model
@@ -60,7 +61,7 @@ controls:
     requires persistent testing of recovery against defined recovery objectives. Manual review required:
     no collected evidence type establishes that. A rollback plan is partial support only, and a generic
     test result is not counted. The control is met only by a generic_attestation that a reviewer supplies
-    for a recovery exercise. Source: FedRAMP/rules 2026.11.02.01, commit 64fa769510416fa75fd00a4689466094265b8083.'
+    for a recovery exercise. Source: FedRAMP/rules 33, commit 43e916b3ad2c2a82b1bc682df894ec10de25f195.'
   criticality: high
   required_evidence_types:
   - rollback_plan
@@ -72,7 +73,7 @@ controls:
   description: 'Partial, project-defined release evidence mapping to FedRAMP CR26 KSI-SVC-VRI. Presence
     of these records cannot establish persistent measures, automation, cryptographic verification,
     independent assessment, or authorization. Review relevance, scope, frequency, and effectiveness
-    separately. Source: FedRAMP/rules 2026.11.02.01, commit 64fa769510416fa75fd00a4689466094265b8083.'
+    separately. Source: FedRAMP/rules 33, commit 43e916b3ad2c2a82b1bc682df894ec10de25f195.'
   criticality: high
   required_evidence_types:
   - artifact_signature

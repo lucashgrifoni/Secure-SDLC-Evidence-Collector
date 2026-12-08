@@ -27,8 +27,8 @@ def test_cr26_catalog_uses_selected_actual_ids_and_explicit_partial_scope() -> N
         assert c.framework.value == "ORG_INTERNAL"
         assert "supporting evidence" in c.name.lower()
         assert "partial" in c.description.lower()
-        assert "2026.11.02.01" in c.description
-        assert "64fa769510416fa75fd00a4689466094265b8083" in c.description
+        assert "FedRAMP/rules 33," in c.description
+        assert "43e916b3ad2c2a82b1bc682df894ec10de25f195" in c.description
 
 
 def test_cr26_pin_agrees_across_profile_catalog_and_provenance_record() -> None:
@@ -48,11 +48,11 @@ def test_cr26_pin_agrees_across_profile_catalog_and_provenance_record() -> None:
     assert provenance["commit"] == FEDRAMP_RULESET_COMMIT
     assert provenance["ruleset_version"] == FEDRAMP_RULESET_VERSION
     assert FEDRAMP_RULESET_COMMIT in provenance["source"]
-    # sha256 of fedramp-consolidated-rules.json at that commit. 2026.11.02.01
-    # rewords the KSI-SCR-MIT statement only; the 800-53 mappings (`controls`)
-    # of the six KSIs are unchanged.
+    # sha256 of fedramp-consolidated-rules.json at that commit. Version 33
+    # adds varies_by_class to the six KSIs; their statements and 800-53
+    # mappings (`controls`) are unchanged.
     assert provenance["source_sha256"] == (
-        "782faecae3eee4aa2aa9d32cdb0de4c929524f2e41dc1f3d143a94a9ca64c4e3"
+        "f3f4efc9a25ce2610e6a5469c43b7ee77afb8029601272f01a688b89f83e8de4"
     )
     assert provenance["selected_indicators"]["KSI-CMT-VTD"]["source_controls"] == [
         "cm-3",
@@ -150,7 +150,7 @@ def test_recovery_ksi_is_not_met_by_unit_tests_and_a_rollback_plan() -> None:
 def test_cr26_catalog_states_it_is_class_agnostic() -> None:
     text = bundled_catalog_path("catalog-fedramp-cr26.yaml").read_text(encoding="utf-8")
     assert "class-agnostic" in text
-    assert "FRC-CLA-MFR" in text
+    assert "MAY for Class A" in text
 
 
 def test_legacy_fedramp_control_names_are_distinguishable() -> None:
