@@ -59,10 +59,11 @@ _STEWARD_INCIDENT_SCOPE = {
     "status": "not_assessed",
 }
 _NOT_APPLICABLE = {"status": "not_applicable", "reason": "awareness_precedes_obligation_start"}
-# 2026.11.02.01 rewords the KSI-SCR-MIT statement into the passive voice;
-# its meaning, the 800-53 mappings and the other five catalog KSIs are unchanged.
-FEDRAMP_RULESET_VERSION = "2026.11.02.01"
-FEDRAMP_RULESET_COMMIT = "64fa769510416fa75fd00a4689466094265b8083"
+# CR26 version 33 adds varies_by_class to the six catalog KSIs (MAY for
+# Class A, MUST for Classes B, C and D); their statements and 800-53 mappings
+# are unchanged. Upstream labels this release CR26.v33 and its version "33".
+FEDRAMP_RULESET_VERSION = "33"
+FEDRAMP_RULESET_COMMIT = "43e916b3ad2c2a82b1bc682df894ec10de25f195"
 
 
 class CraReportingContext(BaseModel):

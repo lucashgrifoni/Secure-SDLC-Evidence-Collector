@@ -200,12 +200,14 @@ The GitHub Action and reusable workflow accept optional `cra-context` and
 ## FedRAMP and framework references
 
 `run --profile fedramp-20x --fedramp-class A` records operator-selected class
-A–D (any case) and CR26 version 2026.11.02.01 at commit
-`64fa769510416fa75fd00a4689466094265b8083`. Collector 4.0.0 to 4.2.0 recorded
+A–D (any case) and CR26 version 33 at commit
+`43e916b3ad2c2a82b1bc682df894ec10de25f195`. Collector 4.0.0 to 4.2.0 recorded
 2026.10.05.01 at `1c33385a06acf4faf50da2b9b4dc31cd826e5b91`, and 4.3.0
-recorded 2026.10.13.01 at `a89d78477ddea98dc57eca24f5007794c2b4eeb6`. 2026.10.13.01 changed
+recorded 2026.10.13.01 at `a89d78477ddea98dc57eca24f5007794c2b4eeb6`, and 4.3.1 and
+4.3.2 recorded 2026.11.02.01 at `64fa769510416fa75fd00a4689466094265b8083`. 2026.10.13.01 changed
 only the SP 800-53 references of the six catalog KSIs; 2026.11.02.01 rewords
-the KSI-SCR-MIT statement into the passive voice without changing what it asks. No automatic class or 10-year
+the KSI-SCR-MIT statement into the passive voice without changing what it asks; version 33 adds
+`varies_by_class` to the six KSIs without changing their statements. No automatic class or 10-year
 retention rule is imposed. The class is metadata only: it does not change
 which controls are evaluated or the verdict.
 
@@ -218,8 +220,9 @@ records the class, with no added key.
 Opt-in `catalog-fedramp-cr26.yaml` requests supporting evidence for six actual
 KSI IDs. It does not verify persistent monitoring, validated automation,
 cryptography, independent assessment or authorization. The catalog is
-class-agnostic, and none of its six KSIs is in the Class A mandatory set
-(CR26 `FRC-CLA-MFR`), so it neither covers nor scopes Class A. KSI-RPL-TRC
+class-agnostic: CR26 version 33 marks each of its six KSIs MAY for Class A
+and MUST for Classes B, C and D (`varies_by_class`), so it neither covers nor
+scopes Class A. KSI-RPL-TRC
 needs manual review: a generic test result is not counted, a rollback plan
 alone is partial, and only a reviewer-supplied `generic_attestation` for a
 recovery exercise meets it. The legacy 20x catalog remains a deprecated
@@ -300,7 +303,7 @@ triggering commit.
 - [CRA Articles 14, 24 and 71](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R2847)
 - [Commission: CRA reporting obligations](https://digital-strategy.ec.europa.eu/en/policies/cra-reporting)
 - [ENISA SRP 1.6](https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2)
-- [Pinned FedRAMP CR26](https://github.com/FedRAMP/rules/blob/64fa769510416fa75fd00a4689466094265b8083/fedramp-consolidated-rules.json)
+- [Pinned FedRAMP CR26](https://github.com/FedRAMP/rules/blob/43e916b3ad2c2a82b1bc682df894ec10de25f195/fedramp-consolidated-rules.json)
 - [FedRAMP 20x classes](https://www.fedramp.gov/20x/)
 - [NIST SP 800-218A](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218A.pdf)
 - [Preserved CSF references](adr/0014-csf-2-crosswalk-for-built-in-catalogs.md)

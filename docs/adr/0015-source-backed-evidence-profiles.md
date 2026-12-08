@@ -70,3 +70,9 @@ i38 is no longer required at 72h and v26a is required at no stage.
 
 Update 2026-12-03: the SRP table follows ENISA glossary 1.7 (27 November
 2026), which keeps the 1.6 field ids and per-stage requirements.
+
+Update 2026-12-08: re-pinned to CR26 version 33 (commit `43e916b3`). It adds
+`varies_by_class` to the six selected KSIs, MAY for Class A and MUST for
+Classes B, C and D, and drops the `FRC-CLA-MFR` rule the catalog cited for
+Class A. Statements and SP 800-53 references are unchanged, so the evidence
+mapping is too, and the catalog stays class-agnostic.
