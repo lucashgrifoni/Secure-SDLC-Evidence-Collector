@@ -32,10 +32,6 @@ _ADVISORY_FIXES = {
     "uv": Version("0.13.4"),  # GHSA-hq85-5cpj-mr62
     "virtualenv": Version("21.14.9"),  # GHSA-c978-59m8-c77v and the rest of that batch
 }
-# Pins no lock refresh can move. Every semgrep release up to 1.185.0 requires
-# opentelemetry-api~=1.37.0 and mcp==1.29.0. The sast-semgrep job runs
-# `semgrep scan` without --trace and never starts the MCP server.
-_HELD_BY_UPSTREAM = {"semgrep.txt": {"opentelemetry-api"}}
 
 
 def _specs(name: str) -> set[str]:
@@ -88,9 +84,7 @@ def test_no_lock_pins_a_release_older_than_an_advisory_fix(lock: str) -> None:
     vulnerable = [
         f"{name}=={version}"
         for name, version in _pins(lock)
-        if name in _ADVISORY_FIXES
-        and version < _ADVISORY_FIXES[name]
-        and name not in _HELD_BY_UPSTREAM.get(lock, set())
+        if name in _ADVISORY_FIXES and version < _ADVISORY_FIXES[name]
     ]
     assert not vulnerable, f"{lock}: pinned below the advisory fix: {vulnerable}"
 
