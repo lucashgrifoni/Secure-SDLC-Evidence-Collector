@@ -159,18 +159,18 @@ it produces the same metadata and digest as before the field existed.
 
 KEV and EPSS do not establish exploitation in this product, manufacturer
 awareness or legal applicability; those states remain `not_assessed`.
-Completeness uses ENISA SRP glossary 1.7, last updated 27 November 2026, and
+Completeness uses ENISA SRP glossary 1.8, last updated 21 December 2026, and
 records required field IDs by stage. Collector 4.0.0 to 4.2.0 recorded
 glossary 1.4, dated 1 October 2026, and 4.3.0 recorded 1.5, dated 15 October
 2026, with the same field IDs and required fields. 1.6, recorded by 4.3.1,
 adds optional field `7a` (Additional Information), makes `i38` (when the
 incident occurred) optional at 72h, and requires `v26a` (when the
 vulnerability was exploited) at no stage, so those two IDs leave the
-`missing_field_ids` lists. 1.7, recorded from 4.3.2, keeps the 1.6 field IDs
-and required fields. A later stage still lists the fields of the stages
-before it: 1.6 and 1.7 show the common fields as N/A at 72h and in the final
-report, and carrying them over is this project's reading of a report that
-updates the earlier one. Optional fields
+`missing_field_ids` lists. 1.7, recorded by 4.3.2 and 4.3.3, and 1.8, recorded
+from 4.3.4, keep the 1.6 field IDs and required fields. A later stage still
+lists the fields of the stages before it: 1.6, 1.7 and 1.8 show the common
+fields as N/A at 72h and in the final report, and carrying them over is this
+project's reading of a report that updates the earlier one. Optional fields
 `7a` and `40` (AR Note) are accepted; field
 `41` (CSIRT Note) is written by the CSIRT and is rejected. Narrative adequacy and operator timestamps need
 human review. Context is hashed; supplied narratives are not repeated per
@@ -302,7 +302,7 @@ triggering commit.
 - [G7 SBOM for AI](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/KI/SBOM-for-AI_minimum-elements.pdf?__blob=publicationFile&v=4)
 - [CRA Articles 14, 24 and 71](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R2847)
 - [Commission: CRA reporting obligations](https://digital-strategy.ec.europa.eu/en/policies/cra-reporting)
-- [ENISA SRP 1.6](https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2)
+- [ENISA SRP 1.8](https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2)
 - [Pinned FedRAMP CR26](https://github.com/FedRAMP/rules/blob/43e916b3ad2c2a82b1bc682df894ec10de25f195/fedramp-consolidated-rules.json)
 - [FedRAMP 20x classes](https://www.fedramp.gov/20x/)
 - [NIST SP 800-218A](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218A.pdf)
