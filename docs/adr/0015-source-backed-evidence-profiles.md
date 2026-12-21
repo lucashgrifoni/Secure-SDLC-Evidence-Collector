@@ -76,3 +76,6 @@ Update 2026-12-08: re-pinned to CR26 version 33 (commit `43e916b3`). It adds
 Classes B, C and D, and drops the `FRC-CLA-MFR` rule the catalog cited for
 Class A. Statements and SP 800-53 references are unchanged, so the evidence
 mapping is too, and the catalog stays class-agnostic.
+
+Update 2026-12-21: the SRP table follows ENISA glossary 1.8 (21 December
+2026), which keeps the 1.7 field ids and per-stage requirements.

@@ -113,8 +113,8 @@ def test_awareness_and_remediation_anchor_vulnerability_clocks() -> None:
     assert cra["reporting_deadlines"]["early_warning"] == "2026-10-02T13:00:00+00:00"
     assert cra["reporting_deadlines"]["full_notification"] == "2026-10-04T13:00:00+00:00"
     assert cra["reporting_deadlines"]["final_report"]["due_at"] == "2026-10-18T12:00:00+00:00"
-    assert cra["srp_glossary_version"] == "1.7"
-    assert cra["srp_glossary_date"] == "2026-11-27"
+    assert cra["srp_glossary_version"] == "1.8"
+    assert cra["srp_glossary_date"] == "2026-12-21"
     assert cra["srp_completeness"]["early_warning"]["missing_field_ids"] == [
         "3",
         "4",

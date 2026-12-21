@@ -6,6 +6,18 @@ top. [CHANGELOG.md](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collec
 lists every change. The [4.0.0](#400) and [3.0.0](#300) migrations are at the
 end of this page.
 
+## 4.3.4
+
+### Opt-in profiles
+
+- **`--profile cra-2026`**: follows ENISA SRP glossary 1.8 (was 1.7).
+  `metadata.cra.srp_glossary_version` is `1.8` and `srp_glossary_date` is
+  `2026-12-21`. 1.8 keeps the 1.7 field IDs and required fields, so
+  `missing_field_ids` and the verdict do not change.
+- Bundles produced with this profile get new structural digests. Re-pin
+  `verify --expected` after regenerating them. The default catalog and runs
+  without `--profile` are unchanged.
+
 ## 4.3.3
 
 ### Opt-in profiles
