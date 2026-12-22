@@ -34,8 +34,8 @@ from defusedxml.common import DefusedXmlException
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
+    UnrecognizedFormatError,
+    read_artifact,
 )
 
 
@@ -102,9 +102,9 @@ def _parse_float(value: str | None, default: float = 0.0) -> float:
     return parsed
 
 
-def _parse_tree(path: Path) -> Element:
+def _parse_root(content: bytes, path: Path) -> Element:
     try:
-        tree = SafeET.parse(path)
+        root = SafeET.fromstring(content)
     except StdParseError as exc:
         raise ParseError(f"Invalid JUnit XML in {path}: {exc}") from exc
     except DefusedXmlException as exc:
@@ -125,15 +125,14 @@ def _parse_tree(path: Path) -> Element:
         # know (windows-31j). Neither is a ParseError, so one such file ended
         # the whole run instead of being recorded against its path.
         raise ParseError(f"Unsupported XML encoding in {path}: {exc}") from exc
-    root = tree.getroot()
     if not isinstance(root, Element):
         raise ParseError(f"Unexpected XML root object in {path}: {type(root).__name__}")
     return root
 
 
 def parse_junit(path: str | Path) -> ParsedJUnit:
-    resolved = ensure_file(path)
-    root = _parse_tree(resolved)
+    artifact, content = read_artifact(path, "application/xml")
+    root = _parse_root(content, artifact.path)
 
     if root.tag == "testsuites":
         suites = list(root.findall("testsuite"))
@@ -142,7 +141,10 @@ def parse_junit(path: str | Path) -> ParsedJUnit:
         suites = [root]
         suite_name = root.get("name")
     else:
-        raise ParseError(f"Unexpected JUnit root element <{root.tag}> in {resolved}")
+        reason = f"Unexpected JUnit root element <{root.tag}> in {artifact.path}"
+        if root.tag.rpartition("}")[2] in {"testsuites", "testsuite"}:
+            raise ParseError(f"{reason}: a test report in an XML namespace is not read")
+        raise UnrecognizedFormatError(reason)
 
     total = 0
     failures = 0
@@ -159,9 +161,8 @@ def parse_junit(path: str | Path) -> ParsedJUnit:
         time_seconds += _parse_float(suite.get("time"))
 
     if total == 0 and not suites:
-        raise ParseError(f"JUnit file {resolved} contained no test suites")
+        raise ParseError(f"JUnit file {artifact.path} contained no test suites")
 
-    artifact = describe(resolved, content_type="application/xml")
     return ParsedJUnit(
         artifact=artifact,
         total=total,

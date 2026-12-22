@@ -38,7 +38,6 @@ from urllib.parse import quote, unquote
 
 from evidence_collector.parsers._common import (
     ParseError,
-    describe,
     ensure_file,
     load_json,
 )
@@ -450,11 +449,6 @@ def parse_vex(path: str | Path) -> list[VexStatement]:
         statements = _parse_cyclonedx_vex(data)
     else:
         statements = _parse_csaf(data)
-    # Touch describe() so a future caller that wants integrity hashes
-    # for VEX inputs has the helper wired even though we do not store
-    # the result here (CLI logs the path; consumers do not need the
-    # hash today).
-    describe(resolved, content_type="application/json")
     for stmt in statements:
         stmt.source_shape = shape
         stmt.source_path = str(resolved)

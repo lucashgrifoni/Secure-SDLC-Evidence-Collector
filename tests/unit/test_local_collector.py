@@ -119,7 +119,7 @@ def test_valid_sarif_saved_as_utf16_is_reported_not_crashed(tmp_path: Path) -> N
 
     assert report.evidence == []
     assert len(report.errors) == 1
-    assert "Invalid text encoding" in report.errors[0].reason
+    assert "is UTF-16" in report.errors[0].reason
 
 
 def test_unrecognized_but_readable_artifact_stays_silent(tmp_path: Path) -> None:
@@ -694,13 +694,13 @@ def test_a_broken_link_is_reported_rather_than_silently_dropped(tmp_path: Path) 
             "scan.sarif",
             '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"semgrep",'
             '"version":"1","rules":[]}},"results":[]}]}',
-            2,
+            1,
             id="sarif",
         ),
         pytest.param(
             "sbom.cdx.json",
             '{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}',
-            4,
+            3,
             id="cyclonedx-json",
         ),
         pytest.param(
@@ -708,7 +708,7 @@ def test_a_broken_link_is_reported_rather_than_silently_dropped(tmp_path: Path) 
             '<testsuites tests="1" failures="0" errors="0">'
             '<testsuite name="s" tests="1" failures="0" errors="0">'
             '<testcase name="t" classname="x" time="0.1"/></testsuite></testsuites>',
-            2,
+            1,
             id="junit-xml",
         ),
     ],
@@ -720,13 +720,13 @@ def test_a_recognized_artifact_is_read_a_bounded_number_of_times(
 
     `test_detection_does_not_reread_the_same_file_for_every_probe` stops at
     detection, so nothing pinned what a file costs once a parser accepts it —
-    and that is the path every real artifact takes. Measured today: two opens
-    for `.sarif` and `.xml` (detection, then the parser), and four for `.json`,
-    which additionally pays the in-toto record probe, because an in-toto
-    statement and a CycloneDX SBOM are both `.json` and cannot be told apart by
-    extension, plus the integrity hash.
+    and that is the path every real artifact takes. Measured today: one open
+    for `.sarif` and `.xml`, which the parser reads and hashes at once, and
+    three for `.json`, which additionally pays the detection peek and the
+    in-toto record probe, because an in-toto statement and a CycloneDX SBOM are
+    both `.json` and cannot be told apart by extension.
 
-    Four full reads of a file that may be 25 MB is the reason to hold the line
+    Three full reads of a file that may be 25 MB is the reason to hold the line
     here rather than let it drift up one reader at a time. The peek memo
     already holds the parsed document, so a fifth reader is nearly always a
     missed reuse.

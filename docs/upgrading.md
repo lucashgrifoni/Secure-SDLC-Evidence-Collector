@@ -28,6 +28,43 @@ version writes. The verdict now comes from garak's own `eval` records, so
 - Bundles with a garak report get new structural digests. Re-pin
   `verify --expected` after regenerating them.
 
+### This tool's own Statements
+
+A Statement written by `sdlc-evidence statement` is not evidence, with any
+`--predicate-type`. It is listed among the files that matched no parser, like
+the gap log of `sdlc-evidence sarif`. That holds for the Statement as exported,
+signed, or inside the `attestations` list that the GitHub API returns.
+
+An SVR left in `--artifacts-dir` used to come back as an `artifact_attestation`
+and satisfy the controls that ask for one, even when the release it described
+was `not_ready`. `SSDF-PW.6` and `SSDF-PS.3` in `catalog-ssdf-1.2.yaml` were
+among them, and so were controls in the OSPS, FedRAMP and AI catalogs. Those
+controls now need an attestation from somewhere else.
+
+### Files in the input directories
+
+Inputs that were already collected keep their evidence and digests. These cases
+change:
+
+- A line of an in-toto `.jsonl` that is not JSON, a record in it that holds no
+  Statement, and an attestation without a required field are named in
+  `collection_errors`. So is a PyPI or npm attestation that cannot be decoded.
+  They were left out without a word, and the rest of the file was collected as
+  it still is. A pipeline that fails on `collection_errors` can stop on them.
+- A `.jsonl` record with U+2028, U+2029 or U+0085 inside a string is collected.
+  It was split in two and lost.
+- An XML file that is not a JUnit report, such as a `pom.xml` or a coverage
+  report, is listed among the files that matched no parser. It was a collection
+  error.
+- A producer, version, subject or summary longer than its field is cut, and the
+  whole value is in `metadata.full_values` when no other metadata key has it.
+  The file was refused, and in a merged SARIF the runs after it were lost too.
+- `--workflow-run` works for a workflow whose name has more than 60 characters.
+  The run ended without a bundle.
+- The `reason` of a UTF-16 file says how to save it as UTF-8. The wording also
+  changes for a number of more than 4300 digits, for JSON nested too deeply, for
+  a JUnit report in an XML namespace and for a garak report that is not UTF-8.
+
 ### Commands that read a bundle
 
 `vex`, `sarif`, `statement`, `guac`, `enrich`, `oscal`, `verify` and `compare`

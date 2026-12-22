@@ -30,9 +30,7 @@ from typing import Any, Literal
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 ModelCardShape = Literal["huggingface", "google-mct", "generic"]
@@ -187,8 +185,7 @@ def _parse_google_mct(data: dict[str, Any]) -> ParsedModelCard:
 
 
 def parse_model_card(path: str | Path) -> ParsedModelCard:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
     shape = _detect_shape(data)
     if shape == "huggingface":
         parsed = _parse_huggingface(data)
@@ -196,9 +193,8 @@ def parse_model_card(path: str | Path) -> ParsedModelCard:
         parsed = _parse_google_mct(data)
     else:
         raise ParseError(
-            f"Model card {resolved} did not match Hugging Face or Google MCT shape "
+            f"Model card {artifact.path} did not match Hugging Face or Google MCT shape "
             "(no ``model_details``, ``model_name``, or ``model-index`` at the top level)."
         )
-    artifact = describe(resolved, content_type="application/json")
     parsed.artifact = artifact
     return parsed

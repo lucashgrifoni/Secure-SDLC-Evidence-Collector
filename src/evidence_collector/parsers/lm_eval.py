@@ -35,9 +35,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 
@@ -134,11 +132,10 @@ def _extract_tasks(data: dict[str, Any]) -> list[LmEvalTaskResult]:
 
 
 def parse_lm_eval(path: str | Path) -> ParsedLmEval:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
 
     if not isinstance(data.get("results"), dict):
-        raise ParseError(f"lm-eval report {resolved} has no top-level ``results`` mapping")
+        raise ParseError(f"lm-eval report {artifact.path} has no top-level ``results`` mapping")
 
     tool_version = None
     versions = data.get("versions")
@@ -154,7 +151,6 @@ def parse_lm_eval(path: str | Path) -> ParsedLmEval:
     findings = _empty_findings()
     findings["info"] = len(tasks)
 
-    artifact = describe(resolved, content_type="application/json")
     return ParsedLmEval(
         artifact=artifact,
         tool_name="lm-eval-harness",

@@ -31,15 +31,30 @@ import binascii
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
-from evidence_collector.parsers._common import MAX_INPUT_BYTES
+from evidence_collector.parsers._common import (
+    MAX_INPUT_BYTES,
+    JsonLines,
+    ParsedArtifact,
+    ParseError,
+    decode_text,
+    read_artifact,
+    split_json_lines,
+)
 
 # Given a ``predicateType`` string, decide whether this is the predicate the
 # caller is looking for. Passed as a callable rather than a plain string so a
 # parser can accept a family of versioned predicate types (``…/v0.1`` and
 # ``…/v0.2``) without the shared code knowing the versioning rules.
 PredicateMatcher = Callable[[str], bool]
+
+# (record, statement, envelope kind) of one Statement found in a file.
+FoundStatement = tuple[dict[str, Any], dict[str, Any], str]
+
+# The verifier this tool names in the SVR it exports (VERIFIER_ID_BASE in
+# exporters/intoto.py, followed by the version).
+_OWN_VERIFIER = "https://github.com/lucashgrifoni/secure-sdlc-evidence-collector/"
 
 
 def decode_b64_statement(value: Any) -> dict[str, Any] | None:
@@ -86,40 +101,40 @@ def unwrap(data: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     return None, "unknown"
 
 
-def iter_record_dicts(text: str) -> list[dict[str, Any]]:
-    """Return every JSON object in ``text`` — a single object, or each record
-    of a JSONL document. Blank and non-JSON lines are skipped."""
+def json_records(text: str) -> JsonLines:
+    """Every JSON object in ``text``: one document, or one per line of a JSONL."""
+    # json.loads raises more than JSONDecodeError; see `parse_json`.
     try:
         whole = json.loads(text)
-    # `json.loads` does not only raise JSONDecodeError. Deep nesting exhausts
-    # the stack (RecursionError) and a numeric literal past CPython's
-    # 4300-digit int conversion cap raises a bare ValueError. Neither is an
-    # OSError or a ParseError, so both escaped every guard between here and
-    # `main()` and aborted the entire run — discarding every other artifact in
-    # the directory because one file was malformed. Here, all three mean the
-    # same thing: this text is not a readable record.
-    except (json.JSONDecodeError, RecursionError, ValueError):
+    except (RecursionError, ValueError):
         whole = None
     if isinstance(whole, dict):
-        return [whole]
-    records: list[dict[str, Any]] = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            candidate = json.loads(stripped)
-        except (json.JSONDecodeError, RecursionError, ValueError):
-            continue
-        if isinstance(candidate, dict):
-            records.append(candidate)
-    return records
+        return JsonLines(records=[whole], unreadable=[])
+    # Only a newline separates records. `str.splitlines` also splits on
+    # characters that are legal inside a JSON string, such as U+2028.
+    return split_json_lines(text.split("\n"))
+
+
+def is_own_output(statement: dict[str, Any]) -> bool:
+    """Whether this tool wrote the Statement: its bundle, or its verdict.
+
+    Both are conclusions drawn from evidence. Taken as evidence by the next run,
+    a verdict would satisfy controls that ask for an attestation, even when the
+    verdict was `not_ready`.
+    """
+    predicate = statement.get("predicate")
+    if not isinstance(predicate, dict):
+        return False
+    if {"bundle_id", "bundle_version"} <= predicate.keys():
+        return True
+    verifier = predicate.get("verifier")
+    return isinstance(verifier, dict) and str(verifier.get("id")).startswith(_OWN_VERIFIER)
 
 
 def find_statements(
     records: list[dict[str, Any]],
     matches: PredicateMatcher,
-) -> list[tuple[dict[str, Any], dict[str, Any], str]]:
+) -> list[FoundStatement]:
     """Return ``(record, statement, envelope)`` for **every** record whose
     unwrapped Statement carries a ``predicateType`` accepted by ``matches``.
 
@@ -130,11 +145,13 @@ def find_statements(
     predicate no dedicated parser claims, an SVR, a failing test-result and
     an unknown predicate in one file all collapsed into a single "family"
     where exactly one survived.
+
+    A Statement this tool wrote never matches; see :func:`is_own_output`.
     """
-    found: list[tuple[dict[str, Any], dict[str, Any], str]] = []
+    found: list[FoundStatement] = []
     for record in records:
         statement, envelope = unwrap(record)
-        if statement is None:
+        if statement is None or is_own_output(statement):
             continue
         predicate_type = statement.get("predicateType")
         if isinstance(predicate_type, str) and matches(predicate_type):
@@ -142,10 +159,63 @@ def find_statements(
     return found
 
 
+def _undecoded_reason(records: list[dict[str, Any]]) -> str | None:
+    """Count the records that hold no Statement, or None when all of them do."""
+    statements = [unwrap(record)[0] for record in records]
+    missing = sum(not isinstance((item or {}).get("predicateType"), str) for item in statements)
+    if not missing:
+        return None
+    return f"{missing} of {len(records)} records hold no in-toto Statement that could be read"
+
+
+def read_statements(
+    path: str | Path, matches: PredicateMatcher, *, wanted: str
+) -> tuple[ParsedArtifact, list[FoundStatement]]:
+    """Read ``path`` once and return every Statement ``matches`` accepts.
+
+    ``wanted`` completes the error raised when there is none. The lines and
+    records that could not be read are named in ``ParsedArtifact.skipped``.
+    """
+    artifact, content = read_artifact(path, "application/json")
+    lines = json_records(decode_text(content, artifact.path))
+    if not lines.records:
+        raise ParseError(f"File {artifact.path} is not a JSON object or a JSONL of objects.")
+    found = find_statements(lines.records, matches)
+    if not found:
+        raise ParseError(
+            f"File {artifact.path} contains no {wanted} across {len(lines.records)} record(s)."
+        )
+    artifact = artifact.with_skipped(lines.unreadable_reason())
+    return artifact.with_skipped(_undecoded_reason(lines.records)), found
+
+
+class _FromFile(Protocol):
+    artifact: ParsedArtifact
+
+
+def name_incomplete[ParsedT: _FromFile](
+    parsed: list[ParsedT], found: list[FoundStatement], missing: str
+) -> list[ParsedT]:
+    """Name the ``found`` records that ``parsed`` left out for a missing field.
+
+    ``missing`` says which file and field. Raises when no record had it.
+    """
+    lacking = len(found) - len(parsed)
+    if not parsed:
+        raise ParseError(f"{missing} in all {len(found)} record(s).")
+    if lacking:
+        artifact = parsed[0].artifact.with_skipped(
+            f"{missing} in {lacking} of {len(found)} record(s)."
+        )
+        for item in parsed:
+            item.artifact = artifact
+    return parsed
+
+
 def find_statement(
     records: list[dict[str, Any]],
     matches: PredicateMatcher,
-) -> tuple[dict[str, Any], dict[str, Any], str] | None:
+) -> FoundStatement | None:
     """Return the first matching ``(record, statement, envelope)``, or None.
 
     Kept for detection, where "is there at least one?" is the whole
@@ -195,12 +265,18 @@ def read_records(path: Path) -> list[dict[str, Any]] | None:
     value: list[dict[str, Any]] | None = None
     if key[2] <= MAX_INPUT_BYTES:
         try:
-            value = iter_record_dicts(path.read_text(encoding="utf-8-sig"))
+            value = json_records(path.read_text(encoding="utf-8-sig")).records
         except (OSError, UnicodeDecodeError, RecursionError, ValueError):
             value = None
     _LAST_RECORDS["key"] = key
     _LAST_RECORDS["value"] = value
     return value
+
+
+def count_own_outputs(path: Path) -> int:
+    """How many Statements in ``path`` this tool wrote. They are never evidence."""
+    statements = (unwrap(record)[0] for record in read_records(path) or [])
+    return sum(statement is not None and is_own_output(statement) for statement in statements)
 
 
 def file_has_statement(path: Path, matches: PredicateMatcher) -> bool:

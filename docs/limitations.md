@@ -320,6 +320,14 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   Statement was dropped with no trace at all.
 - Predicates that *are* modelled: SLSA provenance, SLSA VSA, the release
   predicate, `svr/v0.2`, `test-result/v0.1`, and `vulns/v0.2`.
+- A Statement this tool wrote is never evidence, whatever its predicate and
+  whatever envelope it comes in. It carries the bundle or the verdict of a
+  release, which are conclusions, so counting it would let one release vouch
+  for the next. It is recognised by content: a predicate with `bundle_id` and
+  `bundle_version`, or a `verifier.id` under this project's URL. A file with
+  nothing else is listed among the ignored artifacts; in a `.jsonl` or an
+  `attestations` list the other entries are collected and the skip is logged as
+  a warning.
 - **`spdx3/v0.1` is a known gap.** Its predicate is an SPDX 3 document
   that should route to the SBOM parser, but `parse_sbom` reads from a
   path rather than an in-memory document. Until that is reshaped, an

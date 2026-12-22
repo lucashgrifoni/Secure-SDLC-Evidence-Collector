@@ -38,9 +38,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 SUPPORTED_OUTPUT_VERSION = 3
@@ -78,17 +76,16 @@ def looks_like_promptfoo_output(data: Any) -> bool:
 
 
 def parse_promptfoo(path: str | Path) -> ParsedPromptfoo:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
     if not looks_like_promptfoo_output(data):
         raise ParseError(
-            f"{resolved} is not promptfoo eval output: expected results.version, "
+            f"{artifact.path} is not promptfoo eval output: expected results.version, "
             "results.stats.successes/failures and a results.results list."
         )
     inner = data["results"]
     if inner["version"] != SUPPORTED_OUTPUT_VERSION:
         raise ParseError(
-            f"{resolved} is promptfoo output of version {inner['version']}; "
+            f"{artifact.path} is promptfoo output of version {inner['version']}; "
             f"only version {SUPPORTED_OUTPUT_VERSION} is supported."
         )
     stats = inner["stats"]
@@ -99,7 +96,7 @@ def parse_promptfoo(path: str | Path) -> ParsedPromptfoo:
         parsed_errors = _count(stats["errors"])
         if parsed_errors is None:
             raise ParseError(
-                f"{resolved}: results.stats.errors is not a non-negative integer "
+                f"{artifact.path}: results.stats.errors is not a non-negative integer "
                 f"({repr(stats['errors'])[:40]})."
             )
         errors = parsed_errors
@@ -141,7 +138,7 @@ def parse_promptfoo(path: str | Path) -> ParsedPromptfoo:
             failed_types[label] = failed_types.get(label, 0) + 1
     eval_id = data.get("evalId")
     return ParsedPromptfoo(
-        artifact=describe(resolved, content_type="application/json"),
+        artifact=artifact,
         eval_id=str(eval_id)[:200] if isinstance(eval_id, str) and eval_id else None,
         successes=stats["successes"],
         failures=stats["failures"],

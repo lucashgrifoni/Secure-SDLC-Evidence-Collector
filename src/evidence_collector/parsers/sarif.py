@@ -35,9 +35,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 _SEVERITY_MAP: dict[str, str] = {
@@ -228,17 +226,15 @@ def _invocation_signals(run: dict[str, Any]) -> tuple[bool, int]:
 
 
 def parse_sarifs(path: str | Path) -> list[ParsedSarif]:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path, "application/sarif+json")
 
     runs = data.get("runs")
     if not isinstance(runs, list) or not runs:
-        raise ParseError(f"SARIF file {resolved} has no runs")
+        raise ParseError(f"SARIF file {artifact.path} has no runs")
 
     if not isinstance(runs[0], dict):
-        raise ParseError(f"SARIF file {resolved} has a malformed first run")
+        raise ParseError(f"SARIF file {artifact.path} has a malformed first run")
 
-    artifact = describe(resolved, content_type="application/sarif+json")
     parsed: list[ParsedSarif] = []
     for index, run in enumerate(runs):
         if not isinstance(run, dict):
@@ -301,7 +297,7 @@ def parse_sarifs(path: str | Path) -> list[ParsedSarif]:
         )
 
     if not parsed:
-        raise ParseError(f"SARIF file {resolved} has no usable runs")
+        raise ParseError(f"SARIF file {artifact.path} has no usable runs")
     return parsed
 
 

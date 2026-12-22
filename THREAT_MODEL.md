@@ -78,6 +78,7 @@ itself.
 | **YAML alias expansion / billion laughs** | Every YAML read (attestations, waivers, `--catalog`) goes through `safe_load_yaml`, which refuses a document whose aliases would grow it by more than `MAX_YAML_ALIAS_EXPANSION` (1,000,000 nodes plus scalar characters) and any recursive alias, as a parse error. The on-disk cap alone cannot see this: a 421-byte file expanded to a 34.6 MB bundle. |
 | **Path traversal via `../` in attestation paths** | Paths in attestations are stored verbatim in metadata but never resolved or read by the collector.                        |
 | **Symbolic link target outside artifacts dir** | Directory links (symlinks and Windows junctions) below a walked directory are never followed; each is recorded as a collection error instead of being skipped silently. A directory passed on the command line may itself be a link. File links are followed and ingested: `ensure_file()` neither resolves the path nor checks containment (residual risk below). |
+| **The tool's own verdict supplied as evidence** | A Statement that carries this tool's bundle or its SVR verdict is recognised by content in every envelope and never becomes evidence, and neither does its gap SARIF. Otherwise a `not_ready` release could satisfy controls of the next one. |
 | **Pydantic validation bypass via `extra` fields** | Every domain model sets `extra="forbid"`; unknown keys are a hard error.                                                  |
 
 Residual risk: a file that satisfies the formal schema but states
@@ -100,7 +101,8 @@ resolve the path or check containment. Directory links inside the tree
 are the opposite case: they are not followed, and each one is reported
 as a collection error. Keeping file links that point outside the tree
 out of the artifacts directory is the operator's responsibility; the
-recorded SHA-256 identifies what was actually read.
+recorded SHA-256 identifies what was actually read, because each parser
+hashes the same bytes it parses.
 
 ### 2.2 Collectors (`src/evidence_collector/collectors/`)
 

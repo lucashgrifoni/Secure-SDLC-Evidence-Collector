@@ -19,9 +19,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 _RISK_CODE_TO_SEVERITY: dict[str, str] = {
@@ -51,12 +49,11 @@ def _severity_for(alert: dict[str, Any]) -> str:
 
 
 def parse_zap(path: str | Path) -> ParsedZap:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
 
     sites = data.get("site")
     if not isinstance(sites, list) or not sites:
-        raise ParseError(f"ZAP report {resolved} has no `site` entries")
+        raise ParseError(f"ZAP report {artifact.path} has no `site` entries")
 
     generator = data.get("@generator") or data.get("generator") or "OWASP ZAP"
     version = data.get("@version") or data.get("version")
@@ -100,7 +97,6 @@ def parse_zap(path: str | Path) -> ParsedZap:
             findings_count[severity] = findings_count.get(severity, 0) + instance_count
             total += instance_count
 
-    artifact = describe(resolved, content_type="application/json")
     return ParsedZap(
         artifact=artifact,
         tool_name=str(generator),

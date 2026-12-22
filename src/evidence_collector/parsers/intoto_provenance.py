@@ -28,17 +28,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from evidence_collector.parsers._common import (
-    ParsedArtifact,
-    ParseError,
-    describe,
-    ensure_file,
-)
+from evidence_collector.parsers._common import ParsedArtifact
 from evidence_collector.parsers._intoto import (
     file_has_statement,
-    find_statements,
     first_subject_name,
-    iter_record_dicts,
+    name_incomplete,
+    read_statements,
 )
 
 SLSA_PROVENANCE_PREFIX = "https://slsa.dev/provenance/"
@@ -132,26 +127,15 @@ def parse_provenances(path: str | Path) -> list[ParsedProvenance]:
     rest with no warning.
 
     A record missing the required ``builder.id`` or ``buildType`` is skipped
-    rather than aborting the file, so one anonymous provenance cannot take
-    the valid ones down with it. If every record is unusable the file raises.
+    and named in ``artifact.skipped`` rather than aborting the file, so one
+    anonymous provenance cannot take the valid ones down with it. If every
+    record is unusable the file raises.
     """
-    resolved = ensure_file(path)
-    try:
-        text = resolved.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ParseError(f"Invalid text encoding in {resolved}: {exc}") from exc
-    records = iter_record_dicts(text)
-    if not records:
-        raise ParseError(f"File {resolved} is not a JSON object or a JSONL of objects.")
-
-    found = find_statements(records, _is_provenance_predicate)
-    if not found:
-        raise ParseError(
-            f"File {resolved} contains no SLSA provenance (a predicateType under "
-            f"'{SLSA_PROVENANCE_PREFIX}') across {len(records)} record(s)."
-        )
-
-    artifact = describe(resolved, content_type="application/json")
+    artifact, found = read_statements(
+        path,
+        _is_provenance_predicate,
+        wanted=f"SLSA provenance (a predicateType under '{SLSA_PROVENANCE_PREFIX}')",
+    )
     parsed: list[ParsedProvenance] = []
     for record, statement, envelope in found:
         predicate = statement.get("predicate")
@@ -177,12 +161,8 @@ def parse_provenances(path: str | Path) -> list[ParsedProvenance]:
             )
         )
 
-    if not parsed:
-        raise ParseError(
-            f"Provenance {resolved} is missing required field 'builder.id' or "
-            f"'buildType' in all {len(found)} record(s)."
-        )
-    return parsed
+    missing = f"Provenance {artifact.path} is missing required field 'builder.id' or 'buildType'"
+    return name_incomplete(parsed, found, missing)
 
 
 def parse_provenance(path: str | Path) -> ParsedProvenance:

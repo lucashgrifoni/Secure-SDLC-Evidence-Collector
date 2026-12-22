@@ -33,9 +33,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 CROISSANT_URI_PREFIX = "http://mlcommons.org/croissant/"
@@ -150,18 +148,17 @@ def _language_tagged(value: Any) -> str | None:
 
 
 def parse_croissant(path: str | Path) -> ParsedCroissant:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path, "application/ld+json")
     version = croissant_version(data)
     if version is None:
         raise ParseError(
-            f"{resolved} is not Croissant 1.0 or 1.1: no dataset-level conformsTo "
+            f"{artifact.path} is not Croissant 1.0 or 1.1: no dataset-level conformsTo "
             f"naming {CROISSANT_URI_PREFIX}1.0 or {CROISSANT_URI_PREFIX}1.1."
         )
     licenses = [text for text in map(_text, _as_list(_get(data, "license", "sc"))) if text]
     distribution = [d for d in _as_list(_get(data, "distribution", "sc")) if isinstance(d, dict)]
     return ParsedCroissant(
-        artifact=describe(resolved, content_type="application/ld+json"),
+        artifact=artifact,
         croissant_version=version,
         name=_name(_get(data, "name", "sc")),
         dataset_version=_version(_get(data, "version", "sc")),

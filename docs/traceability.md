@@ -56,6 +56,9 @@ How it stays current:
 |---|---|---|
 | Native Trivy JSON yields separate dependency, secret and IaC evidence | `parsers/trivy_json.py` | `tests/unit/test_trivy_json.py::test_one_report_yields_three_groups` |
 | Package-registry attestations (PyPI PEP 740) record the publisher and predicates | `parsers/registry_attestation.py` | `tests/unit/test_registry_attestation.py::test_pypi_provenance_records_publisher_and_predicates` |
+| What this tool writes is not evidence for a later run | `parsers/_intoto.py::is_own_output`, `normalizers/engine.py` | `tests/unit/test_own_outputs.py::test_an_exported_statement_is_ignored`, `::test_an_own_verdict_does_not_satisfy_a_control_on_the_next_run` |
+| The recorded SHA-256 is of the bytes that were parsed | `parsers/_common.py::read_artifact` | `tests/unit/test_single_read.py::test_a_parser_opens_its_file_once`, `::test_a_file_rewritten_after_it_was_read_keeps_the_hash_of_what_was_read` |
+| A record that cannot be read is named in `collection_errors` | `parsers/_common.py::split_json_lines`, `parsers/_intoto.py` | `tests/unit/test_lost_records.py::test_a_cut_line_between_two_attestations_is_reported` |
 | `vex --consume` applies a statement only to a product of this release | `parsers/vex.py`, `exporters/vex.py` | `tests/unit/test_vex_consumer.py::test_a_statement_about_another_product_does_not_silence_the_release_cve`, `::test_a_statement_naming_a_declared_release_product_applies` |
 | `enrich` reads the KEV ransomware flag | `intelligence/` | `tests/unit/test_intelligence.py::test_load_kev_feed_parses_ransomware_flag` |
 | `oscal --kind assessment-results` follows OSCAL 1.1.2 | `exporters/oscal.py` | `tests/unit/test_oscal_assessment_results.py::test_assessment_results_shape_matches_oscal_1_1_2` |

@@ -38,17 +38,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from evidence_collector.parsers._common import (
-    ParsedArtifact,
-    ParseError,
-    describe,
-    ensure_file,
-)
+from evidence_collector.parsers._common import ParsedArtifact
 from evidence_collector.parsers._intoto import (
     file_has_statement,
-    find_statements,
     first_subject_name,
-    iter_record_dicts,
+    name_incomplete,
+    read_statements,
 )
 
 # Exact strings, not a prefix: only the two vetted versions are understood.
@@ -141,29 +136,18 @@ def parse_release_attestations(path: str | Path) -> list[ParsedReleaseAttestatio
     published artifact — a PyPI sdist and a wheel, or several npm packages —
     and taking only the first silently dropped the others.
 
-    A record missing the spec-required ``purl`` is skipped rather than
-    aborting the file, so one malformed attestation cannot take the valid
-    ones down with it. If *every* record is malformed the file raises, so
-    the failure is still surfaced.
+    A record missing the spec-required ``purl`` is skipped and named in
+    ``artifact.skipped`` rather than aborting the file, so one malformed
+    attestation cannot take the valid ones down with it. If *every* record is
+    malformed the file raises.
     """
-    resolved = ensure_file(path)
-    try:
-        text = resolved.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ParseError(f"Invalid text encoding in {resolved}: {exc}") from exc
-
-    records = iter_record_dicts(text)
-    if not records:
-        raise ParseError(f"File {resolved} is not a JSON object or a JSONL of objects.")
-
-    found = find_statements(records, _is_release_predicate)
-    if not found:
-        raise ParseError(
-            f"File {resolved} contains no in-toto release attestation (a predicateType "
-            f"among {sorted(RELEASE_PREDICATE_TYPES)}) across {len(records)} record(s)."
-        )
-
-    artifact = describe(resolved, content_type="application/json")
+    artifact, found = read_statements(
+        path,
+        _is_release_predicate,
+        wanted=(
+            f"in-toto release attestation (a predicateType among {sorted(RELEASE_PREDICATE_TYPES)})"
+        ),
+    )
     parsed: list[ParsedReleaseAttestation] = []
     for record, statement, envelope in found:
         predicate = statement.get("predicate")
@@ -190,12 +174,8 @@ def parse_release_attestations(path: str | Path) -> list[ParsedReleaseAttestatio
             )
         )
 
-    if not parsed:
-        raise ParseError(
-            f"Release attestation {resolved} is missing required field 'purl' "
-            f"in all {len(found)} record(s)."
-        )
-    return parsed
+    missing = f"Release attestation {artifact.path} is missing required field 'purl'"
+    return name_incomplete(parsed, found, missing)
 
 
 def parse_release_attestation(path: str | Path) -> ParsedReleaseAttestation:

@@ -38,9 +38,7 @@ from evidence_collector.domain.enums import (
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_yaml_or_json,
+    read_yaml_artifact,
 )
 
 
@@ -146,8 +144,9 @@ def _check_json_value(value: Any, key: str, source: Path, ancestors: frozenset[i
 
 
 def parse_attestation(path: str | Path) -> ParsedAttestation:
-    resolved = ensure_file(path)
-    data = load_yaml_or_json(resolved)
+    is_yaml = Path(path).suffix.lower() in {".yaml", ".yml"}
+    artifact, data = read_yaml_artifact(path, "application/yaml" if is_yaml else "application/json")
+    resolved = artifact.path
 
     missing = [key for key in _REQUIRED if not data.get(key)]
     if missing:
@@ -185,12 +184,6 @@ def parse_attestation(path: str | Path) -> ParsedAttestation:
     summary = data.get("summary")
     if summary is not None and not isinstance(summary, str):
         summary = str(summary)
-
-    if resolved.suffix.lower() in {".yaml", ".yml"}:
-        content_type = "application/yaml"
-    else:
-        content_type = "application/json"
-    artifact = describe(resolved, content_type=content_type)
 
     return ParsedAttestation(
         artifact=artifact,
