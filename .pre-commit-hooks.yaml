@@ -31,7 +31,9 @@
   description: >-
     Validate Secure SDLC exception (waiver) files against the canonical
     schema. Fails the commit if any staged waiver is malformed or missing
-    required fields. Override `files` to match where you keep waivers.
+    required fields. Override `files` to match where you keep waivers. Add
+    `args: [--catalog, catalog]` to also refuse a control id that the
+    default catalog does not have, or name the catalog you use.
   entry: sdlc-evidence exceptions validate
   language: python
   files: (^|/)exceptions/.*\.(ya?ml|json)$

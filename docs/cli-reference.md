@@ -23,7 +23,7 @@ sdlc-evidence vex BUNDLE_PATH        # emit an OpenVEX document from a bundle
 sdlc-evidence statement BUNDLE_PATH  # wrap a bundle as an in-toto Statement v1
 sdlc-evidence guac BUNDLE_PATH [-o PATH]   # emit a GUAC-collector container from a bundle
 sdlc-evidence sarif BUNDLE_PATH [-o PATH]  # write unmet controls as SARIF 2.1.0 for code scanning
-sdlc-evidence exceptions validate PATHS... # validate one or more waiver files
+sdlc-evidence exceptions validate PATHS... [--catalog FILE]  # validate waiver files; with --catalog, also their control ids
 sdlc-evidence exceptions list DIRECTORY    # list every valid waiver in a directory
 sdlc-evidence --version
 ```

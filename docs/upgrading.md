@@ -185,6 +185,13 @@ tool says about them does:
 - `exceptions validate` and `exceptions list` go on after a file they cannot
   open, and report it like a file they cannot parse. They stopped there.
 
+### `exceptions validate --catalog`
+
+A new option. With it, a waiver for a control that the catalog does not have is
+invalid, and the command exits `3`. Use it before a commit, where a wrong
+`control_id` is cheap to correct. `--catalog catalog` is the default catalog.
+Without the option the command accepts what it accepted before.
+
 ### Error messages
 
 The exit code of a bad input is still `3`. What the command prints changes, and
