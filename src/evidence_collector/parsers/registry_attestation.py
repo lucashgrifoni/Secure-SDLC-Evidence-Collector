@@ -58,11 +58,15 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    UnrecognizedFormatError,
+    read_json_artifact,
 )
-from evidence_collector.parsers._intoto import decode_b64_statement, first_subject_name, unwrap
+from evidence_collector.parsers._intoto import (
+    decode_b64_statement,
+    first_subject_name,
+    is_own_output,
+    unwrap,
+)
 
 REGISTRY_PYPI = "pypi"
 REGISTRY_NPM = "npm"
@@ -88,32 +92,41 @@ class ParsedRegistryAttestation:
     publisher_kind: str | None = None
     publisher_claim_keys: list[str] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
+    # Attestations left out of `statements`: the ones whose Statement could not
+    # be read, and the ones this tool wrote.
+    undecoded: int = 0
+    own_outputs: int = 0
+
+    def add(self, decoded: dict[str, Any] | None, declared: str | None = None) -> None:
+        """Record one attestation from its Statement, None when it was not decoded.
+
+        ``declared`` is the predicate type stated next to the attestation, for
+        when the Statement does not give one.
+        """
+        statement = decoded or {}
+        signed = _optional_str(statement.get("predicateType"))
+        if is_own_output(statement):
+            self.own_outputs += 1
+        elif signed is not None:
+            self.statements.append(EmbeddedStatement(signed, first_subject_name(statement)))
+        elif declared is not None:
+            self.statements.append(EmbeddedStatement(declared, subject_name=None))
+        else:
+            self.undecoded += 1
 
 
 def _optional_str(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _statement_from(statement: dict[str, Any] | None) -> EmbeddedStatement | None:
-    if statement is None:
-        return None
-    predicate_type = _optional_str(statement.get("predicateType"))
-    if predicate_type is None:
-        return None
-    return EmbeddedStatement(
-        predicate_type=predicate_type,
-        subject_name=first_subject_name(statement),
-    )
-
-
-def _from_pep740_attestation(attestation: Any) -> EmbeddedStatement | None:
+def _pep740_statement(attestation: Any) -> dict[str, Any] | None:
     """Decode one PEP 740 attestation object's ``envelope.statement``."""
     if not isinstance(attestation, dict):
         return None
     envelope = attestation.get("envelope")
     if not isinstance(envelope, dict):
         return None
-    return _statement_from(decode_b64_statement(envelope.get("statement")))
+    return decode_b64_statement(envelope.get("statement"))
 
 
 def _is_pypi_provenance(data: dict[str, Any]) -> bool:
@@ -188,9 +201,7 @@ def _parse_pypi_provenance(data: dict[str, Any], parsed: ParsedRegistryAttestati
         if not isinstance(attestations, list):
             continue
         for attestation in attestations:
-            embedded = _from_pep740_attestation(attestation)
-            if embedded is not None:
-                parsed.statements.append(embedded)
+            parsed.add(_pep740_statement(attestation))
 
 
 def _parse_npm(data: dict[str, Any], parsed: ParsedRegistryAttestation) -> None:
@@ -201,23 +212,14 @@ def _parse_npm(data: dict[str, Any], parsed: ParsedRegistryAttestation) -> None:
         if not isinstance(entry, dict):
             continue
         bundle = entry.get("bundle")
-        embedded: EmbeddedStatement | None = None
-        if isinstance(bundle, dict):
-            statement, _envelope = unwrap(bundle)
-            embedded = _statement_from(statement)
-        if embedded is None:
-            # npm states the predicate type alongside the bundle, so a
-            # bundle we cannot decode still yields the type it claimed.
-            declared = _optional_str(entry.get("predicateType"))
-            if declared is not None:
-                embedded = EmbeddedStatement(predicate_type=declared, subject_name=None)
-        if embedded is not None:
-            parsed.statements.append(embedded)
+        statement = unwrap(bundle)[0] if isinstance(bundle, dict) else None
+        # npm states the predicate type alongside the bundle, so a bundle we
+        # cannot decode still yields the type it claimed.
+        parsed.add(statement, declared=_optional_str(entry.get("predicateType")))
 
 
 def parse_registry_attestation(path: str | Path) -> ParsedRegistryAttestation:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
 
     if _is_npm_attestations(data):
         registry = REGISTRY_NPM
@@ -226,10 +228,12 @@ def parse_registry_attestation(path: str | Path) -> ParsedRegistryAttestation:
     elif _is_attestation_envelope(data):
         registry = REGISTRY_UNSPECIFIED
     else:
-        raise ParseError(f"File {resolved} is not a PyPI (PEP 740) or npm registry attestation.")
+        raise ParseError(
+            f"File {artifact.path} is not a PyPI (PEP 740) or npm registry attestation."
+        )
 
     parsed = ParsedRegistryAttestation(
-        artifact=describe(resolved, content_type="application/json"),
+        artifact=artifact,
         registry=registry,
         raw=data,
     )
@@ -239,10 +243,19 @@ def parse_registry_attestation(path: str | Path) -> ParsedRegistryAttestation:
     elif _is_pypi_provenance(data):
         _parse_pypi_provenance(data, parsed)
     else:
-        embedded = _from_pep740_attestation(data)
-        if embedded is not None:
-            parsed.statements.append(embedded)
+        parsed.add(_pep740_statement(data))
 
+    if parsed.own_outputs and not parsed.statements and not parsed.undecoded:
+        raise UnrecognizedFormatError(
+            f"Registry attestation {artifact.path} only carries what this tool wrote."
+        )
     if not parsed.statements:
-        raise ParseError(f"Registry attestation {resolved} carries no decodable in-toto Statement.")
+        raise ParseError(
+            f"Registry attestation {artifact.path} carries no decodable in-toto Statement."
+        )
+    if parsed.undecoded:
+        total = len(parsed.statements) + parsed.undecoded
+        parsed.artifact = artifact.with_skipped(
+            f"{parsed.undecoded} of {total} attestations hold no in-toto Statement that could be read"
+        )
     return parsed

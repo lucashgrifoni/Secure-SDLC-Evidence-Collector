@@ -45,17 +45,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from evidence_collector.parsers._common import (
-    ParsedArtifact,
-    ParseError,
-    describe,
-    ensure_file,
-)
+from evidence_collector.parsers._common import ParsedArtifact
 from evidence_collector.parsers._intoto import (
     file_has_statement,
-    find_statements,
     first_subject_name,
-    iter_record_dicts,
+    read_statements,
 )
 from evidence_collector.parsers.intoto_provenance import SLSA_PROVENANCE_PREFIX
 from evidence_collector.parsers.release_attestation import RELEASE_PREDICATE_TYPES
@@ -245,23 +239,7 @@ def parse_intoto_statements(path: str | Path) -> list[ParsedIntotoStatement]:
     claims, so taking only the first match dropped the rest with no warning
     — the exact failure mode this module was written to end.
     """
-    resolved = ensure_file(path)
-    try:
-        text = resolved.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ParseError(f"Invalid text encoding in {resolved}: {exc}") from exc
-
-    records = iter_record_dicts(text)
-    if not records:
-        raise ParseError(f"File {resolved} is not a JSON object or a JSONL of objects.")
-
-    found = find_statements(records, _is_ingestable)
-    if not found:
-        raise ParseError(
-            f"File {resolved} contains no ingestable in-toto Statement across "
-            f"{len(records)} record(s)."
-        )
-    artifact = describe(resolved, content_type="application/json")
+    artifact, found = read_statements(path, _is_ingestable, wanted="ingestable in-toto Statement")
     return [_build(artifact, record, statement, envelope) for record, statement, envelope in found]
 
 

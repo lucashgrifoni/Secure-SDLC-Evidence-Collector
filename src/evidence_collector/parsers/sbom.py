@@ -9,16 +9,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 from evidence_collector.parsers._sbom_presence import cisa_presence, g7_ai_presence
 
@@ -640,9 +638,8 @@ def _spdx_cisa_elements(data: dict[str, Any]) -> dict[str, bool]:
 
 
 def parse_sbom(path: str | Path) -> ParsedSbom:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
-    sbom_format = _detect_format(data, resolved)
+    artifact, data = read_json_artifact(path)
+    sbom_format = _detect_format(data, artifact.path)
 
     cve_ids: list[str] = []
     lifecycle_phases: list[str] = []
@@ -690,9 +687,8 @@ def parse_sbom(path: str | Path) -> ParsedSbom:
         presence_components = [p for p in _as_list(data.get("packages")) if isinstance(p, dict)]
     cisa_2026 = cisa_presence(data, sbom_format, presence_components, spdx3=is_spdx3(data))
     g7_ai = g7_ai_presence(data, sbom_format, presence_components, cisa_2026, spdx3=is_spdx3(data))
-    artifact = describe(resolved, content_type=content_type)
     return ParsedSbom(
-        artifact=artifact,
+        artifact=replace(artifact, content_type=content_type),
         format=sbom_format,
         spec_version=str(spec_version) if spec_version else None,
         component_count=component_count,

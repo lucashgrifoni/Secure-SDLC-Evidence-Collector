@@ -59,9 +59,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 VSA_PREDICATE_TYPE = "https://slsa.dev/verification_summary/v1"
@@ -136,18 +134,17 @@ def _optional_str(value: Any) -> str | None:
 
 
 def parse_vsa(path: str | Path) -> ParsedVsa:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
 
     if data.get("predicateType") != VSA_PREDICATE_TYPE:
         raise ParseError(
-            f"File {resolved} is not a SLSA VSA: expected predicateType "
+            f"File {artifact.path} is not a SLSA VSA: expected predicateType "
             f"'{VSA_PREDICATE_TYPE}', got '{data.get('predicateType')}'."
         )
 
     predicate = data.get("predicate")
     if not isinstance(predicate, dict):
-        raise ParseError(f"VSA {resolved} is missing a 'predicate' object.")
+        raise ParseError(f"VSA {artifact.path} is missing a 'predicate' object.")
 
     # Required VSA predicate fields per
     # https://slsa.dev/spec/v1.2/verification_summary. An incomplete or
@@ -156,11 +153,11 @@ def parse_vsa(path: str | Path) -> ParsedVsa:
     verifier = predicate.get("verifier")
     verifier_id = _optional_str(verifier.get("id")) if isinstance(verifier, dict) else None
     if verifier_id is None:
-        raise ParseError(f"VSA {resolved} is missing required field 'verifier.id'.")
+        raise ParseError(f"VSA {artifact.path} is missing required field 'verifier.id'.")
 
     verification_result = _optional_str(predicate.get("verificationResult"))
     if verification_result is None:
-        raise ParseError(f"VSA {resolved} is missing required field 'verificationResult'.")
+        raise ParseError(f"VSA {artifact.path} is missing required field 'verificationResult'.")
 
     # Optional since SLSA v1.2: a spec-valid v1.2 VSA may omit timeVerified,
     # so its absence must not reject the attestation (it did under v1.0).
@@ -168,15 +165,15 @@ def parse_vsa(path: str | Path) -> ParsedVsa:
 
     resource_uri = _optional_str(predicate.get("resourceUri"))
     if resource_uri is None:
-        raise ParseError(f"VSA {resolved} is missing required field 'resourceUri'.")
+        raise ParseError(f"VSA {artifact.path} is missing required field 'resourceUri'.")
 
     policy = predicate.get("policy")
     if not isinstance(policy, dict):
-        raise ParseError(f"VSA {resolved} is missing required field 'policy'.")
+        raise ParseError(f"VSA {artifact.path} is missing required field 'policy'.")
 
     verified_levels = _string_list(predicate.get("verifiedLevels"))
     if not verified_levels:
-        raise ParseError(f"VSA {resolved} is missing required field 'verifiedLevels'.")
+        raise ParseError(f"VSA {artifact.path} is missing required field 'verifiedLevels'.")
 
     input_attestations = predicate.get("inputAttestations")
     input_count = len(input_attestations) if isinstance(input_attestations, list) else 0
@@ -185,7 +182,6 @@ def parse_vsa(path: str | Path) -> ParsedVsa:
     # with build levels; the verified branches/tags live on the subjects.
     source_levels = [level for level in verified_levels if level.startswith(SOURCE_LEVEL_PREFIX)]
 
-    artifact = describe(resolved, content_type="application/json")
     return ParsedVsa(
         artifact=artifact,
         verification_result=verification_result.upper(),

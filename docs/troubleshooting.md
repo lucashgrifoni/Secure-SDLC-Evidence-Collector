@@ -69,8 +69,8 @@ Set `status: passed` only for the practices that happened for this release.
 
 A file the collector recognised but could not read does not stop the run. It
 is listed under "Collection warnings", recorded in the bundle's
-`collection_errors`, and the verdict covers whatever evidence was read. Two
-examples from one run:
+`collection_errors`, and the verdict covers whatever evidence was read. Some
+examples:
 
 - a JSON file cut short:
 
@@ -85,6 +85,19 @@ examples from one run:
 
   ```text
     - .../attestations/rollback_plan.yaml: Attestation .../attestations/rollback_plan.yaml has unknown fields ['stauts']; put custom data under 'metadata'. Allowed fields are [...]
+  ```
+
+- a line cut short in a `.jsonl` of attestations. The other lines are
+  collected:
+
+  ```text
+    - .../artifacts/attestations.jsonl: 1 of 3 lines could not be read as JSON records (line 2)
+  ```
+
+- a file saved as UTF-16, which is what `>` writes in Windows PowerShell:
+
+  ```text
+    - .../artifacts/scan.sarif: File .../artifacts/scan.sarif is UTF-16, which `>` writes in Windows PowerShell. Save it as UTF-8, for example with `| Out-File -Encoding utf8`.
   ```
 
 An input directory that does not exist is a collection warning too
@@ -106,7 +119,9 @@ after the summary:
 
 Check that the scanner wrote one of the formats listed in the
 [README](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector#readme),
-for example SARIF rather than a tool's own text output. Files in
+for example SARIF rather than a tool's own text output. An XML file that is not
+a JUnit report is listed here, and so is what this tool itself writes: a bundle,
+its reports and exports are not evidence for another run. Files in
 `--attestations-dir` must end in `.yaml`, `.yml` or `.json`; other files there
 are skipped without a message.
 

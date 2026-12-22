@@ -51,14 +51,9 @@ _NON_FINITE_ZAP = (
 )
 
 # The normalizers build pydantic models out of scanner-supplied strings, and
-# those fields carry length caps. A driver name this long is a bad input, not a
-# bug — but the ValidationError it raised was neither a ParseError nor an
-# OSError.
-_OVERLONG_DRIVER_SARIF = (
-    '{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "'
-    + "x" * 5000
-    + '", "rules": []}}, "results": []}]}'
-)
+# those fields have constraints. A blank driver name is a bad input, not a bug —
+# but the ValidationError it raised was neither a ParseError nor an OSError.
+_BLANK_DRIVER_SARIF = '{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": " ", "rules": []}}, "results": []}]}'
 
 
 def _release() -> ReleaseContext:
@@ -74,13 +69,13 @@ def _release() -> ReleaseContext:
         ("hostile.xml", _XXE_JUNIT, "Unsafe XML construct rejected"),
         ("deep.json", _DEEPLY_NESTED_JSON, "nested too deeply"),
         ("bigint.json", _OVERLONG_INT_JSON, "Invalid JSON value"),
-        ("long.sarif", _OVERLONG_DRIVER_SARIF, "driver_name: String should have at most"),
+        ("blank.sarif", _BLANK_DRIVER_SARIF, "name: String should have at least 1 character"),
     ],
     ids=[
         "xxe-entity",
         "deeply-nested-json",
         "overlong-int-literal",
-        "overlong-scanner-string",
+        "blank-scanner-name",
     ],
 )
 def test_one_hostile_artifact_does_not_discard_the_others(

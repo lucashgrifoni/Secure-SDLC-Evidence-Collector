@@ -69,8 +69,17 @@ from evidence_collector.parsers import (
     parse_vsa,
     parse_zap,
 )
-from evidence_collector.parsers._common import MAX_INPUT_BYTES, ParseError, describe_failure
-from evidence_collector.parsers._intoto import read_records
+from evidence_collector.parsers._common import (
+    MAX_INPUT_BYTES,
+    ParsedArtifact,
+    ParseError,
+    UnrecognizedFormatError,
+    decode_text,
+    describe_failure,
+    encoding_reason,
+    parse_json,
+)
+from evidence_collector.parsers._intoto import count_own_outputs, read_records
 from evidence_collector.parsers.croissant import croissant_version
 from evidence_collector.parsers.gitlab_security import looks_like_gitlab_security_report
 from evidence_collector.parsers.inspect_eval import looks_like_inspect_log
@@ -256,6 +265,23 @@ class LocalArtifactCollector:
         ):
             return
         report.errors.append(error)
+
+    def _record_skipped(self, report: LocalCollectionReport, artifact: ParsedArtifact) -> None:
+        """Record the parts of a collected file that produced no evidence.
+
+        Several parsers can read one file, and each names the same unreadable
+        lines; `_record_error` keeps one entry per reason.
+        """
+        for reason in artifact.skipped:
+            self._record_error(report, artifact.path, reason)
+
+    def _warn_own_outputs(self, path: Path, count: int) -> None:
+        if count:
+            logger.warning(
+                "Skipped %d Statement(s) in %s that this tool wrote; its own output is not evidence",
+                count,
+                relative_to_root(path, self._artifact_root),
+            )
 
     def _usable_directory(self, directory: Path, report: LocalCollectionReport) -> bool:
         """Return whether ``directory`` can be walked, recording why when it cannot.
@@ -574,6 +600,8 @@ class LocalArtifactCollector:
                         parsed_reg, self._release, artifact_root=self._artifact_root
                     )
                 )
+                self._record_skipped(report, parsed_reg.artifact)
+                self._warn_own_outputs(file_path, parsed_reg.own_outputs)
                 return
             # in-toto attestations beyond the VSA: SLSA build provenance
             # (incl. GitHub Artifact Attestations) and the release predicate.
@@ -592,6 +620,7 @@ class LocalArtifactCollector:
                             parsed_prov, self._release, artifact_root=self._artifact_root
                         )
                     )
+                    self._record_skipped(report, parsed_prov.artifact)
                 intoto_found = True
             if _looks_like_release_attestation(file_path):
                 for parsed_rel in parse_release_attestations(file_path):
@@ -600,6 +629,7 @@ class LocalArtifactCollector:
                             parsed_rel, self._release, artifact_root=self._artifact_root
                         )
                     )
+                    self._record_skipped(report, parsed_rel.artifact)
                 intoto_found = True
             # Anything else that is still a valid in-toto Statement. Known
             # predicates (SVR, test-result, vulns) map to a real evidence
@@ -624,8 +654,10 @@ class LocalArtifactCollector:
                             index=index,
                         )
                     )
+                    self._record_skipped(report, parsed_stmt.artifact)
                 intoto_found = True
             if intoto_found:
+                self._warn_own_outputs(file_path, count_own_outputs(file_path))
                 return
             if _looks_like_sbom(file_path):
                 parsed_sbom = parse_sbom(file_path)
@@ -685,8 +717,7 @@ class LocalArtifactCollector:
                 report.evidence.append(
                     normalize_garak(parsed_garak, self._release, artifact_root=self._artifact_root)
                 )
-                if parsed_garak.unreadable:
-                    self._record_error(report, file_path, parsed_garak.unreadable)
+                self._record_skipped(report, parsed_garak.artifact)
                 return
             if _looks_like_lm_eval(file_path):
                 parsed_lm = parse_lm_eval(file_path)
@@ -740,6 +771,9 @@ class LocalArtifactCollector:
             logger.debug("Ignoring unrecognized artifact: %s", file_path)
             # Rewritten like collection errors: the list reaches console output
             # and NDJSON logs, which --artifact-root keeps free of local paths.
+            report.ignored.append(relative_to_root(file_path, self._artifact_root))
+        except UnrecognizedFormatError as exc:
+            logger.debug("Ignoring %s: %s", file_path, exc)
             report.ignored.append(relative_to_root(file_path, self._artifact_root))
         except _INGEST_FAILURES as exc:
             logger.debug("Failed to ingest %s: %s", file_path, exc)
@@ -981,20 +1015,16 @@ def _malformed_json_reason(path: Path) -> str | None:
     # worth it: the caller deserves the parse position, and this path is by
     # definition rare.
     try:
-        text = path.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError):
+        text = decode_text(path.read_bytes(), path)
+    except (OSError, ParseError):
         # Reported by the encoding probe and the size check, which run first.
         return None
     if not text.strip():
         return f"File {path} is empty."
     try:
-        json.loads(text)
-    except json.JSONDecodeError as exc:
-        return f"Invalid JSON in {path}: {exc}"
-    except RecursionError:
-        return f"JSON in {path} is nested too deeply to parse."
-    except ValueError as exc:
-        return f"Invalid JSON value in {path}: {exc}"
+        parse_json(text, path)
+    except ParseError as exc:
+        return describe_failure(exc)
     return None
 
 
@@ -1022,7 +1052,7 @@ def _undecodable_text_reason(path: Path) -> str | None:
     try:
         decoder.decode(head, False)
     except UnicodeDecodeError as exc:
-        return f"Invalid text encoding in {path}: {exc}"
+        return encoding_reason(head, path, exc)
     return None
 
 

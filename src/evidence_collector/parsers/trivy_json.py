@@ -43,9 +43,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 SUPPORTED_SCHEMA_VERSION = 2
@@ -177,12 +175,11 @@ def _collect(
 
 
 def parse_trivy_json(path: str | Path) -> ParsedTrivyJson:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
 
     if not looks_like_trivy_json(data):
         raise ParseError(
-            f"File {resolved} is not a native Trivy JSON report "
+            f"File {artifact.path} is not a native Trivy JSON report "
             "(expected 'SchemaVersion' and a 'Results' array, or 'ArtifactName' "
             "and 'ArtifactType' when nothing was found)."
         )
@@ -190,7 +187,7 @@ def parse_trivy_json(path: str | Path) -> ParsedTrivyJson:
     schema_version = data.get("SchemaVersion")
     if schema_version != SUPPORTED_SCHEMA_VERSION:
         raise ParseError(
-            f"Trivy report {resolved} declares SchemaVersion "
+            f"Trivy report {artifact.path} declares SchemaVersion "
             f"{schema_version!r}; this parser only understands "
             f"{SUPPORTED_SCHEMA_VERSION}. Trivy publishes no JSON Schema for "
             "this format, so the version field is the only compatibility "
@@ -220,7 +217,7 @@ def parse_trivy_json(path: str | Path) -> ParsedTrivyJson:
     metadata = metadata if isinstance(metadata, dict) else {}
 
     return ParsedTrivyJson(
-        artifact=describe(resolved, content_type="application/json"),
+        artifact=artifact,
         schema_version=SUPPORTED_SCHEMA_VERSION,
         groups=[by_kind[kind] for kind in ("sca", "secrets", "iac") if kind in by_kind],
         artifact_name=_optional_str(data.get("ArtifactName")),

@@ -42,9 +42,15 @@ Each entry must be a **callable** that:
 - raises `evidence_collector.parsers._common.ParseError` for malformed
   input, never a generic `Exception`
 
-The 25 MB safety cap and SHA-256 integrity hashing are applied by
-`ensure_file()` and `describe()` from `_common.py`. Plugins should call
-those helpers rather than reinventing the safety net.
+`read_artifact(path, content_type)` from `_common.py` returns the
+`ParsedArtifact` and the bytes of the file. It applies the 25 MB safety cap and
+hashes the bytes it returns, so parse those bytes instead of opening the file
+again. `read_json_artifact()` and `read_yaml_artifact()` do the same and return
+the parsed document. `ensure_file()` and `describe()` remain for a parser that
+reads the file on its own; the hash is then of a second read.
+
+If part of the file cannot be used, return the artifact with the reason added:
+`artifact.with_skipped("2 of 10 rows have no severity")`.
 
 ### `evidence_collector.collectors`
 

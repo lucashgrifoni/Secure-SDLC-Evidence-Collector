@@ -252,7 +252,7 @@ def test_garak_leaves_a_garbled_record_out_and_says_so(tmp_path: Path, garbled: 
     assert [p.probe for p in parsed.probes] == ["p.b"]
     # The probe that was read is clean. The line that was not may have held a
     # hit, so the report must not pass.
-    assert parsed.unreadable == "1 of 2 lines could not be read as JSON records (line 1)"
+    assert parsed.artifact.skipped == ("1 of 2 lines could not be read as JSON records (line 1)",)
     evidence = normalize_garak(parsed, _release())
     assert evidence.status == EvidenceStatus.INVALID
     assert evidence.confidence == ConfidenceLevel.LOW

@@ -150,7 +150,7 @@ def test_load_json_raises_parse_error_on_utf16_document(tmp_path: Path) -> None:
     path.write_bytes('{"runs": []}'.encode("utf-16"))
     with pytest.raises(ParseError) as excinfo:
         load_json(path)
-    assert "Invalid text encoding" in str(excinfo.value)
+    assert "is UTF-16" in str(excinfo.value)
 
 
 def test_load_yaml_or_json_raises_parse_error_on_invalid_encoding(tmp_path: Path) -> None:

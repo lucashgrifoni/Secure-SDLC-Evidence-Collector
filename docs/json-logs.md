@@ -28,7 +28,7 @@ or `null` where the text says so.
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
 | `bundle_built` | `run`, `evaluate`, `bundle` | The bundle was written. This is the gate result. | `bundle_id`, `release_status`, `coverage`, `confidence`, `controls_met`, `controls_partial`, `controls_missing`, `controls_waived`, `controls_not_applicable`, `evidence_count`, `collection_error_count`, `missing_critical_evidence`, `risk_rationale`, `bundle_json`, `report_md`, `summary_html` |
-| `collection_error` | `run`, `evaluate`, `bundle`, `collect` | One line per entry in the bundle's `collection_errors` (or, for `collect`, in the evidence file): a missing directory, an unreadable or refused file | `path`, `reason` |
+| `collection_error` | `run`, `evaluate`, `bundle`, `collect` | One line per entry in the bundle's `collection_errors` (or, for `collect`, in the evidence file): a missing directory, an unreadable or refused file, a part of a file that gave no evidence | `path`, `reason` |
 | `artifact_ignored` | `run`, `collect` | A file in an artifacts directory matched no parser | `path` |
 | `artifact_root_mismatch` | `run`, `collect`, `evaluate` | `--artifact-root` does not exist or does not contain an input directory, so absolute paths stay in the output | `artifact_root`, `root_exists`, `outside` |
 | `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output` |

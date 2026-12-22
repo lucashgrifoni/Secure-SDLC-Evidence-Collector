@@ -40,8 +40,8 @@ from evidence_collector.parsers._common import (
     JsonLines,
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
+    decode_text,
+    read_artifact,
     split_json_lines,
 )
 
@@ -82,7 +82,6 @@ class ParsedGarak:
     total_attempts: int = 0
     total_hits: int = 0
     probes: list[GarakProbeResult] = field(default_factory=list)
-    unreadable: str | None = None
     incomplete: list[str] = field(default_factory=list)
     raw: list[dict[str, Any]] = field(default_factory=list)
 
@@ -100,20 +99,6 @@ def _empty_findings() -> dict[str, int]:
     # hit: ``high`` when at least one attack got through, ``info`` when the
     # probe ran and none did.
     return {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
-
-
-def _load_jsonl(path: Path) -> JsonLines:
-    """Read a garak report. A file with no record at all raises ``ParseError``."""
-    try:
-        with path.open("r", encoding="utf-8-sig") as handle:
-            lines = split_json_lines(handle)
-    except OSError as exc:
-        raise ParseError(f"Could not read garak report {path}: {exc}") from exc
-    except UnicodeDecodeError as exc:
-        raise ParseError(f"Invalid text encoding in garak report {path}: {exc}") from exc
-    if not lines.records:
-        raise ParseError(f"garak report {path} has no JSON records")
-    return lines
 
 
 def _first(records: list[dict[str, Any]], entry_type: str) -> dict[str, Any]:
@@ -297,8 +282,10 @@ def _incomplete_reasons(lines: JsonLines, run: dict[str, dict[str, _Tally]]) -> 
 
 
 def parse_garak(path: str | Path) -> ParsedGarak:
-    resolved = ensure_file(path)
-    lines = _load_jsonl(resolved)
+    artifact, content = read_artifact(path, "application/json")
+    lines = split_json_lines(decode_text(content, artifact.path).split("\n"))
+    if not lines.records:
+        raise ParseError(f"garak report {artifact.path} has no JSON records")
 
     tool_version, model_id, model_provider = _extract_run(lines.records)
     run = _tally_run(lines.records)
@@ -311,9 +298,8 @@ def parse_garak(path: str | Path) -> ParsedGarak:
         elif probe.attempts > 0:
             findings["info"] += 1
 
-    artifact = describe(resolved, content_type="application/json")
     return ParsedGarak(
-        artifact=artifact,
+        artifact=artifact.with_skipped(lines.unreadable_reason()),
         tool_name="garak",
         tool_version=tool_version,
         model_id=model_id,
@@ -322,7 +308,6 @@ def parse_garak(path: str | Path) -> ParsedGarak:
         total_attempts=sum(probe.attempts for probe in probes),
         total_hits=sum(probe.hits for probe in probes),
         probes=probes,
-        unreadable=lines.unreadable_reason(),
         incomplete=_incomplete_reasons(lines, run),
         raw=lines.records,
     )

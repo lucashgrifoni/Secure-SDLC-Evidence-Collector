@@ -53,7 +53,7 @@ def test_bom_artifact_is_detected_collected_and_hashed_as_supplied(tmp_path: Pat
 def test_utf16_is_still_rejected_as_an_encoding_error(tmp_path: Path) -> None:
     path = tmp_path / "input.json"
     path.write_text('{"value": 1}', encoding="utf-16")
-    with pytest.raises(ParseError, match="text encoding"):
+    with pytest.raises(ParseError, match="is UTF-16"):
         load_json(path)
 
 

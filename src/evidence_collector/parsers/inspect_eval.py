@@ -34,9 +34,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 SUPPORTED_LOG_VERSION = 2
@@ -123,16 +121,15 @@ def _count(results: Any, key: str) -> int | None:
 
 
 def parse_inspect_eval(path: str | Path) -> ParsedInspectEval:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
     if not looks_like_inspect_log(data):
         raise ParseError(
-            f"{resolved} is not an Inspect eval log: expected version, status, "
+            f"{artifact.path} is not an Inspect eval log: expected version, status, "
             "eval.task and eval.model at the top level."
         )
     if data["version"] != SUPPORTED_LOG_VERSION:
         raise ParseError(
-            f"{resolved} is an Inspect log of format version {data['version']}; "
+            f"{artifact.path} is an Inspect log of format version {data['version']}; "
             f"only version {SUPPORTED_LOG_VERSION} is supported."
         )
     results = data.get("results")
@@ -147,7 +144,7 @@ def parse_inspect_eval(path: str | Path) -> ParsedInspectEval:
         else {}
     )
     return ParsedInspectEval(
-        artifact=describe(resolved, content_type="application/json"),
+        artifact=artifact,
         task=data["eval"]["task"],
         model=data["eval"]["model"],
         status=data["status"],

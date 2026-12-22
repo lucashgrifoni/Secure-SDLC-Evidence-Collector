@@ -41,6 +41,7 @@ from evidence_collector.domain.models import (
     NormalizedEvidence,
     ReleaseContext,
 )
+from evidence_collector.domain.text import fit
 
 _SATISFYING_STATUSES: frozenset[EvidenceStatus] = frozenset(
     {
@@ -119,7 +120,7 @@ def _remediation_hint(
     if present:
         # The record exists and did not satisfy: producing and attaching
         # another one of the same result changes nothing.
-        return _fit(
+        return fit(
             f"`{evidence_type.value}` evidence {_records(present)} is present but did "
             f"not satisfy control {control.control_id}. Resolve the cause (for a scan, "
             f"remediate or waive its blocking findings) and collect it again.",
@@ -238,7 +239,7 @@ def evaluate_control(
                     control_id=control.control_id,
                     evidence_type=evidence_type,
                     criticality=control.criticality,
-                    description=_fit(
+                    description=fit(
                         f"Required evidence `{evidence_type.value}` for control "
                         f"{control.control_id} ({control.name}) {state}",
                         _GAP_DESCRIPTION_LIMIT,
@@ -267,7 +268,7 @@ def evaluate_control(
                     control_id=control.control_id,
                     evidence_type=evidence_type,
                     criticality=ControlCriticality.LOW,
-                    description=_fit(
+                    description=fit(
                         f"Recommended evidence `{evidence_type.value}` for control "
                         f"{control.control_id} {state} Control is still "
                         f"considered partial.",
@@ -304,7 +305,7 @@ def evaluate_control(
                 control_id=gap.control_id,
                 evidence_type=gap.evidence_type,
                 criticality=ControlCriticality.LOW,
-                description=_fit(
+                description=fit(
                     f"{gap.description} (waived by {waived_by}).", _GAP_DESCRIPTION_LIMIT
                 ),
                 remediation=gap.remediation,
@@ -380,10 +381,10 @@ def evaluate_control(
         missing_required_evidence_types=missing_required,
         missing_recommended_evidence_types=missing_recommended,
         confidence=confidence,
-        # `_summarize` keeps each list within its own budget; `_fit` makes the
+        # `_summarize` keeps each list within its own budget; `fit` makes the
         # bound unconditional, so no future edit to the prose above can
         # reintroduce a run that exits 3 with nothing written.
-        rationale=_fit(rationale, _RATIONALE_LIMIT),
+        rationale=fit(rationale, _RATIONALE_LIMIT),
         exception_refs=exception_refs,
     )
     return evaluation, gaps
@@ -400,7 +401,7 @@ def evaluate_control(
 # An earlier attempt capped the number of ids in one branch. That was the wrong
 # unit and the wrong scope: `evidence_id` is `max_length=200` in the model, so
 # even twenty of them can overflow, and six other joins were left unbounded.
-# The budget is therefore in CHARACTERS, and `_fit` is applied to every string
+# The budget is therefore in CHARACTERS, and `fit` is applied to every string
 # that a capped field receives — so the guarantee holds whatever new prose is
 # added later. The structured fields (`evidence_refs`,
 # `missing_required_evidence_types`, `exception_refs`) carry the complete,
@@ -411,20 +412,6 @@ _GAP_DESCRIPTION_LIMIT = 1000
 #: Characters of a capped field the list may occupy, leaving room for the
 #: sentence built around it.
 _LIST_BUDGET = 900
-
-_ELLIPSIS = "…"
-
-
-def _fit(text: str, limit: int) -> str:
-    """Return `text` guaranteed to fit `limit` characters, marked if shortened.
-
-    The last line of defence. `_summarize` keeps the prose readable; this makes
-    the bound true no matter what is interpolated around it.
-    """
-    if len(text) <= limit:
-        return text
-    marker = f"{_ELLIPSIS} (truncated)"
-    return text[: limit - len(marker)] + marker
 
 
 def _summarize(items: Sequence[str], *, budget: int = _LIST_BUDGET, separator: str = ", ") -> str:

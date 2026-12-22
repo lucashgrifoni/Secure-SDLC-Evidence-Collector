@@ -36,9 +36,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 from evidence_collector.parsers._cvss4 import score_cvss4
 
@@ -323,8 +321,7 @@ def _parse_single_osv_record(
 
 
 def parse_osv(path: str | Path) -> ParsedOsv:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
 
     if _is_osv_scanner_envelope(data):
         findings, total, cve_ids, ecosystems, package_count = _parse_osv_scanner_envelope(data)
@@ -334,11 +331,10 @@ def parse_osv(path: str | Path) -> ParsedOsv:
         tool_name = "osv"
     else:
         raise ParseError(
-            f"File {resolved} is neither an OSV-Scanner envelope (results[]) "
+            f"File {artifact.path} is neither an OSV-Scanner envelope (results[]) "
             "nor a single OSV record (id + affected[])."
         )
 
-    artifact = describe(resolved, content_type="application/json")
     return ParsedOsv(
         artifact=artifact,
         tool_name=tool_name,

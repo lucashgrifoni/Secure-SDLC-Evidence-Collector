@@ -6,12 +6,14 @@ build NormalizedEvidence consistently without knowing the source format.
 
 from __future__ import annotations
 
+import codecs
 import hashlib
+import io
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, TextIO
 
 import yaml
 from pydantic import ValidationError
@@ -28,9 +30,21 @@ MAX_YAML_ALIAS_EXPANSION = 1_000_000
 #: How many unreadable line numbers a reason spells out.
 _LINES_SHOWN = 5
 
+#: CPython ends its long-integer error with advice for whoever runs the
+#: interpreter, which nobody reading a report can follow.
+_INTERPRETER_ADVICE = "; use sys.set_int_max_str_digits() to increase the limit"
+
 
 class ParseError(ValueError):
     """Raised when a raw evidence file cannot be parsed into our schema."""
+
+
+class UnrecognizedFormatError(ParseError):
+    """The file is well formed but is not in the format the parser reads.
+
+    The collector lists such a file as ignored. Any other ``ParseError`` is a
+    supplied input that could not be used.
+    """
 
 
 def validation_detail(exc: ValidationError) -> str:
@@ -57,26 +71,27 @@ def describe_failure(exc: BaseException) -> str:
     """One-line reason for a failed input: pydantic errors compacted."""
     if isinstance(exc, ValidationError):
         return validation_detail(exc)
-    return " ".join(str(exc).splitlines()).strip() or exc.__class__.__name__
+    text = " ".join(str(exc).splitlines()).replace(_INTERPRETER_ADVICE, "").strip()
+    return text or exc.__class__.__name__
 
 
 @dataclass(frozen=True)
 class ParsedArtifact:
-    """A minimal, parser-friendly view of an on-disk evidence artifact."""
+    """A minimal, parser-friendly view of an on-disk evidence artifact.
+
+    ``skipped`` says which parts of the file produced no evidence, one reason
+    per entry. The collector records each of them as a collection error.
+    """
 
     path: Path
     content_type: str
     size_bytes: int
     integrity_hash: str
+    skipped: tuple[str, ...] = ()
 
-
-def hash_file(path: Path, algorithm: str = "sha256") -> str:
-    """Return `<algorithm>:<hex-digest>` for the file at `path`."""
-    hasher = hashlib.new(algorithm)
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            hasher.update(chunk)
-    return f"{algorithm}:{hasher.hexdigest()}"
+    def with_skipped(self, reason: str | None) -> ParsedArtifact:
+        """This artifact with one more skipped part, or itself for no reason."""
+        return self if reason is None else replace(self, skipped=(*self.skipped, reason))
 
 
 def ensure_file(path: str | Path) -> Path:
@@ -91,32 +106,90 @@ def ensure_file(path: str | Path) -> Path:
     return candidate
 
 
-def load_json(path: Path) -> dict[str, Any]:
+def _artifact(path: Path, content_type: str, content: bytes) -> ParsedArtifact:
+    return ParsedArtifact(
+        path=path,
+        content_type=content_type,
+        size_bytes=len(content),
+        integrity_hash=f"sha256:{hashlib.sha256(content).hexdigest()}",
+    )
+
+
+def read_artifact(path: str | Path, content_type: str) -> tuple[ParsedArtifact, bytes]:
+    """Read an evidence file, and describe exactly the bytes that were read.
+
+    The caller parses the returned bytes instead of opening the file again, so
+    the recorded hash is always of the content that produced the verdict.
+    """
+    resolved = ensure_file(path)
+    with resolved.open("rb") as handle:
+        content = handle.read(MAX_INPUT_BYTES + 1)
+    if len(content) > MAX_INPUT_BYTES:
+        raise ParseError(
+            f"File {resolved} grew past the {MAX_INPUT_BYTES} byte safety cap while it was read."
+        )
+    return _artifact(resolved, content_type, content), content
+
+
+def encoding_reason(content: bytes, path: Path, exc: UnicodeDecodeError) -> str:
+    """Say why ``content`` is not UTF-8, naming UTF-16 when that is what it is."""
+    if content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return (
+            f"File {path} is UTF-16, which `>` writes in Windows PowerShell. Save it as UTF-8, "
+            "for example with `| Out-File -Encoding utf8`."
+        )
+    return f"Invalid text encoding in {path}: {exc}"
+
+
+def _open_text(content: bytes, path: Path) -> TextIO:
+    """``content`` as ``path.open("r", encoding="utf-8-sig")`` would give it."""
+    stream = io.BytesIO(content)
+    stream.name = str(path)  # YAML errors quote it
+    return io.TextIOWrapper(stream, encoding="utf-8-sig")
+
+
+def decode_text(content: bytes, path: Path) -> str:
+    """Decode an evidence file: UTF-8, any newline style, optional byte order mark."""
     try:
-        with path.open("r", encoding="utf-8-sig") as handle:
-            data = json.load(handle)
+        return _open_text(content, path).read()
+    except UnicodeDecodeError as exc:
+        raise ParseError(encoding_reason(content, path, exc)) from exc
+
+
+def parse_json(text: str, path: Path) -> Any:
+    """``json.loads`` with every way it can fail raised as ``ParseError``.
+
+    Deep nesting exhausts the stack (RecursionError), and an integer past
+    CPython's 4300-digit limit (CVE-2020-10735) is a bare ValueError. Neither is
+    a JSONDecodeError, and one escaping here would end the whole collection.
+    """
+    try:
+        return json.loads(text)
     except json.JSONDecodeError as exc:
         raise ParseError(f"Invalid JSON in {path}: {exc}") from exc
-    except UnicodeDecodeError as exc:
-        # A UTF-16 SARIF (what `scanner > report.json` writes on Windows
-        # PowerShell) or any non-UTF-8 byte would otherwise escape as a raw
-        # UnicodeDecodeError and abort the whole collection run.
-        raise ParseError(f"Invalid text encoding in {path}: {exc}") from exc
     except RecursionError as exc:
-        # `json.load` recurses per nesting level, so a deeply nested document
-        # blows the interpreter's stack. RecursionError is not an OSError and
-        # not a ParseError, so it escaped the collector's guard and took the
-        # entire run with it — every sibling artifact discarded because one
-        # file was malformed.
         raise ParseError(f"JSON in {path} is nested too deeply to parse") from exc
     except ValueError as exc:
-        # CPython caps int(str) at 4300 digits (CVE-2020-10735), and `json.load`
-        # raises a bare ValueError — not a JSONDecodeError — for a longer
-        # numeric literal. Same escape, same blast radius.
         raise ParseError(f"Invalid JSON value in {path}: {exc}") from exc
+
+
+def _json_object(content: bytes, path: Path) -> dict[str, Any]:
+    data = parse_json(decode_text(content, path), path)
     if not isinstance(data, dict):
         raise ParseError(f"Expected top-level JSON object in {path}, got {type(data).__name__}")
     return data
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    return _json_object(path.read_bytes(), path)
+
+
+def read_json_artifact(
+    path: str | Path, content_type: str = "application/json"
+) -> tuple[ParsedArtifact, dict[str, Any]]:
+    """Read an evidence file that holds one JSON object."""
+    artifact, content = read_artifact(path, content_type)
+    return artifact, _json_object(content, artifact.path)
 
 
 @dataclass(frozen=True)
@@ -252,21 +325,20 @@ def safe_load_yaml(stream: str | bytes | IO[str] | IO[bytes]) -> Any:
     return yaml.load(stream, Loader=_AliasBoundedSafeLoader)  # noqa: S506 - SafeLoader subclass
 
 
-def load_yaml_or_json(path: Path) -> dict[str, Any]:
+def _yaml_mapping(content: bytes, path: Path) -> dict[str, Any]:
     try:
-        with path.open("r", encoding="utf-8-sig") as handle:
-            data = safe_load_yaml(handle)
+        data = safe_load_yaml(_open_text(content, path))
     except yaml.YAMLError as exc:
         raise ParseError(f"Invalid YAML in {path}: {exc}") from exc
     except UnicodeDecodeError as exc:
-        raise ParseError(f"Invalid text encoding in {path}: {exc}") from exc
+        raise ParseError(encoding_reason(content, path, exc)) from exc
     except RecursionError as exc:
         raise ParseError(f"YAML in {path} is nested too deeply to parse") from exc
     except ValueError as exc:
         # SafeLoader builds datetimes and ints itself, and an impossible value
         # (`24:00`, April 31, a `+25:00` offset, an int past CPython's
         # 4300-digit cap) raises a bare ValueError from the constructor rather
-        # than a YAMLError. Same escape as in `load_json`, same treatment.
+        # than a YAMLError. Same escape as in `parse_json`, same treatment.
         raise ParseError(f"Invalid YAML value in {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise ParseError(
@@ -275,10 +347,18 @@ def load_yaml_or_json(path: Path) -> dict[str, Any]:
     return data
 
 
+def load_yaml_or_json(path: Path) -> dict[str, Any]:
+    return _yaml_mapping(path.read_bytes(), path)
+
+
+def read_yaml_artifact(
+    path: str | Path, content_type: str
+) -> tuple[ParsedArtifact, dict[str, Any]]:
+    """Read an evidence file that holds one mapping, in YAML or JSON."""
+    artifact, content = read_artifact(path, content_type)
+    return artifact, _yaml_mapping(content, artifact.path)
+
+
 def describe(path: Path, content_type: str) -> ParsedArtifact:
-    return ParsedArtifact(
-        path=path,
-        content_type=content_type,
-        size_bytes=path.stat().st_size,
-        integrity_hash=hash_file(path),
-    )
+    """Describe a file that was read on its own. ``read_artifact`` reads it once."""
+    return _artifact(path, content_type, path.read_bytes())

@@ -34,9 +34,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
-    describe,
-    ensure_file,
-    load_json,
+    read_json_artifact,
 )
 
 SUPPORTED_SCHEMA_MAJOR = "15"
@@ -134,11 +132,10 @@ def _image(vulnerability: dict[str, Any]) -> str | None:
 
 
 def parse_gitlab_security_report(path: str | Path) -> ParsedGitLabSecurityReport:
-    resolved = ensure_file(path)
-    data = load_json(resolved)
+    artifact, data = read_json_artifact(path)
     if not looks_like_gitlab_security_report(data):
         raise ParseError(
-            f"File {resolved} is not a GitLab Security Report this collector reads "
+            f"File {artifact.path} is not a GitLab Security Report this collector reads "
             f"(expected schema {SUPPORTED_SCHEMA_MAJOR}.x, a 'vulnerabilities' array and "
             f"scan.type one of {', '.join(sorted(SUPPORTED_SCAN_TYPES))})."
         )
@@ -163,7 +160,7 @@ def parse_gitlab_security_report(path: str | Path) -> ParsedGitLabSecurityReport
 
     analyzer_id = _optional_str(analyzer.get("id"))
     return ParsedGitLabSecurityReport(
-        artifact=describe(resolved, content_type="application/json"),
+        artifact=artifact,
         report_version=data["version"],
         scan_type=scan["type"],
         scan_status=_optional_str(scan.get("status")),

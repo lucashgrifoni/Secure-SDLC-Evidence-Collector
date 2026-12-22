@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from evidence_collector.domain.models import (
     RawEvidenceRef,
     ReleaseContext,
 )
+from evidence_collector.domain.text import cut, fit
 from evidence_collector.parsers._common import ParsedArtifact
 from evidence_collector.parsers.attestation import ParsedAttestation
 from evidence_collector.parsers.croissant import ParsedCroissant
@@ -129,7 +131,36 @@ _UNSUPPORTED_SARIF_TOOLS: frozenset[str] = frozenset({"scorecard"})
 # Matched exactly: it is a name this tool writes, not a family of producers.
 _SELF_SARIF_DRIVER = "secure-sdlc-evidence-collector"
 
+# The longest value the model accepts in the fields a tool's own text reaches.
+_NAME_MAX = 100
+_DRIVER_NAME_MAX = 120
+_VERSION_MAX = 60
+_SUBJECT_MAX = 500
+_SUMMARY_MAX = 1000
+
 logger = logging.getLogger(__name__)
+
+
+def _shorten(
+    metadata: dict[str, Any],
+    field: str,
+    value: str,
+    limit: int,
+    by: Callable[[str, int], str] = cut,
+) -> str:
+    """Bring a value down to its field and keep it whole in ``metadata.full_values``.
+
+    The model refuses a longer value, which would cost the whole evidence.
+    """
+    shown = by(value, limit)
+    if shown != value:
+        kept = metadata.get("full_values")  # an attestation brings its own metadata
+        metadata["full_values"] = {**(kept if isinstance(kept, dict) else {}), field: value}
+    return shown
+
+
+def _shorten_version(metadata: dict[str, Any], version: str | None) -> str | None:
+    return None if version is None else _shorten(metadata, "version", version, _VERSION_MAX)
 
 
 def _driver_matches(tool_name: str, tokens: frozenset[str]) -> bool:
@@ -305,11 +336,12 @@ def _classify_sarif_with_provenance(
     * ``fallback_sast`` — no token matched and the heuristic defaulted
       to ``sast_scan``, LOW confidence. See ``docs/limitations.md §2``.
     """
+    driver_name = cut(tool_name, _DRIVER_NAME_MAX)
     if override is not None:
         return override, EvidenceClassification(
             confidence=ConfidenceLevel.MEDIUM,
             reason="manual_override",
-            driver_name=tool_name,
+            driver_name=driver_name,
         )
 
     def _matches(tokens: frozenset[str]) -> bool:
@@ -322,30 +354,30 @@ def _classify_sarif_with_provenance(
         return EvidenceType.SAST_SCAN, EvidenceClassification(
             confidence=ConfidenceLevel.HIGH,
             reason="driver_match",
-            driver_name=tool_name,
+            driver_name=driver_name,
         )
     if _matches(_IAC_TOOLS):
         return EvidenceType.IAC_SCAN, EvidenceClassification(
             confidence=ConfidenceLevel.HIGH,
             reason="driver_match",
-            driver_name=tool_name,
+            driver_name=driver_name,
         )
     if _matches(_SECRETS_TOOLS):
         return EvidenceType.SECRETS_SCAN, EvidenceClassification(
             confidence=ConfidenceLevel.HIGH,
             reason="driver_match",
-            driver_name=tool_name,
+            driver_name=driver_name,
         )
     if _matches(_SCA_TOOLS):
         return EvidenceType.SCA_SCAN, EvidenceClassification(
             confidence=ConfidenceLevel.HIGH,
             reason="driver_match",
-            driver_name=tool_name,
+            driver_name=driver_name,
         )
     return EvidenceType.SAST_SCAN, EvidenceClassification(
         confidence=ConfidenceLevel.LOW,
         reason="fallback_sast",
-        driver_name=tool_name,
+        driver_name=driver_name,
     )
 
 
@@ -375,13 +407,16 @@ def _sarif_run_status(parsed: ParsedSarif, evidence_type: EvidenceType) -> Evide
 
 def _sarif_summary(parsed: ParsedSarif, evidence_type: EvidenceType) -> str:
     blocking = parsed.findings_count.get("critical", 0) + parsed.findings_count.get("high", 0)
+    tool_name = cut(parsed.tool_name, _NAME_MAX)
     if parsed.execution_failed:
         summary = (
-            f"{parsed.tool_name} reported that its scan did not complete "
+            f"{tool_name} reported that its scan did not complete "
             f"(executionSuccessful=false), so this file does not show that a scan ran"
         )
     else:
-        summary = f"{parsed.tool_name} reported {parsed.total_findings} findings (high/critical={blocking})"
+        summary = (
+            f"{tool_name} reported {parsed.total_findings} findings (high/critical={blocking})"
+        )
     notes: list[str] = []
     if parsed.results_absent and not parsed.execution_failed:
         notes.append("the run has no results array, so its findings are unknown")
@@ -471,6 +506,8 @@ def normalize_sarif(
             if parsed.results_absent
             else f"carries {parsed.tool_error_count} error notification(s) from the tool",
         )
+    producer = _shorten(metadata, "producer", parsed.tool_name, _NAME_MAX)
+    version = _shorten_version(metadata, parsed.tool_version)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             prefix,
@@ -484,8 +521,8 @@ def normalize_sarif(
             *([str(parsed.run_index)] if parsed.run_index else []),
         ),
         evidence_type=evidence_type,
-        source=EvidenceSource(name=parsed.tool_name, kind="sarif", version=parsed.tool_version),
-        producer=parsed.tool_name,
+        source=EvidenceSource(name=producer, kind="sarif", version=version),
+        producer=producer,
         subject_type=SubjectType.COMMIT,
         subject_ref=release.commit_sha,
         status=status,
@@ -568,12 +605,14 @@ def normalize_sbom(
             "dataset_count": parsed.spdx_dataset_count,
             "security_assessment_count": parsed.spdx_security_assessment_count,
         }
+    subject_ref = _shorten(metadata, "subject_ref", subject_ref, _SUBJECT_MAX)
+    spec_version = _shorten_version(metadata, parsed.spec_version)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "sbom", parsed.artifact.integrity_hash, subject_ref, release.release_id
         ),
         evidence_type=EvidenceType.SBOM,
-        source=EvidenceSource(name=parsed.format, kind="sbom", version=parsed.spec_version),
+        source=EvidenceSource(name=parsed.format, kind="sbom", version=spec_version),
         producer=parsed.format,
         subject_type=SubjectType.ARTIFACT,
         subject_ref=subject_ref,
@@ -587,7 +626,7 @@ def normalize_sbom(
         cve_ids=list(parsed.cve_ids),
         summary=(
             f"{parsed.format.upper()} SBOM with {parsed.component_count} components "
-            f"(spec {parsed.spec_version})"
+            f"(spec {spec_version})"
         ),
         metadata=metadata,
     )
@@ -620,7 +659,11 @@ def normalize_osv(
             "osv", parsed.tool_name, parsed.artifact.integrity_hash, release.release_id
         ),
         evidence_type=EvidenceType.SCA_SCAN,
-        source=EvidenceSource(name=parsed.tool_name, kind="sca", version=parsed.tool_version),
+        source=EvidenceSource(
+            name=parsed.tool_name,
+            kind="sca",
+            version=_shorten_version(metadata, parsed.tool_version),
+        ),
         producer=parsed.tool_name,
         subject_type=SubjectType.ARTIFACT,
         subject_ref=release.artifact_digest or release.release_id,
@@ -686,9 +729,10 @@ def normalize_provenance(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count={},
-        summary=(
+        summary=fit(
             f"SLSA provenance ({parsed.predicate_type.rsplit('/', 1)[-1]}) "
-            f"built by {producer} via {parsed.build_type}"
+            f"built by {producer} via {parsed.build_type}",
+            _SUMMARY_MAX,
         ),
         metadata=metadata,
     )
@@ -746,7 +790,11 @@ def normalize_vsa(
             "vsa", parsed.artifact.integrity_hash, subject_ref, release.release_id
         ),
         evidence_type=EvidenceType.ARTIFACT_ATTESTATION,
-        source=EvidenceSource(name=producer, kind="slsa-vsa", version=parsed.slsa_version),
+        source=EvidenceSource(
+            name=producer,
+            kind="slsa-vsa",
+            version=_shorten_version(metadata, parsed.slsa_version),
+        ),
         producer=producer,
         subject_type=SubjectType.ARTIFACT,
         subject_ref=subject_ref,
@@ -757,9 +805,10 @@ def normalize_vsa(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count={},
-        summary=(
+        summary=fit(
             f"SLSA VSA from {producer}: {parsed.verification_result}; "
-            f"levels={', '.join(parsed.verified_levels)}"
+            f"levels={', '.join(parsed.verified_levels)}",
+            _SUMMARY_MAX,
         ),
         metadata=metadata,
     )
@@ -813,9 +862,10 @@ def normalize_release_attestation(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count={},
-        summary=(
+        summary=fit(
             f"Release attestation ({parsed.predicate_type.rsplit('/', 1)[-1]}) "
-            f"for {parsed.purl} binding {len(parsed.assets)} asset(s)"
+            f"for {parsed.purl} binding {len(parsed.assets)} asset(s)",
+            _SUMMARY_MAX,
         ),
         metadata=metadata,
     )
@@ -975,10 +1025,11 @@ def normalize_registry_attestation(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count={},
-        summary=(
+        summary=fit(
             f"{parsed.registry} registry attestation{publisher}: "
             f"{len(parsed.statements)} attestation(s) carrying "
-            f"{len(predicate_types)} predicate type(s)"
+            f"{len(predicate_types)} predicate type(s)",
+            _SUMMARY_MAX,
         ),
         metadata=metadata,
     )
@@ -1109,7 +1160,7 @@ def normalize_intoto_statement(
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count=dict(parsed.findings_count),
         cve_ids=list(parsed.vuln_ids),
-        summary=summary,
+        summary=fit(summary, _SUMMARY_MAX),
         metadata=metadata,
     )
 
@@ -1151,13 +1202,17 @@ def normalize_garak(
     if parsed.incomplete:
         metadata["incomplete"] = list(parsed.incomplete)
         summary += f"; incomplete report: {'; '.join(parsed.incomplete)}"
-    subject_ref = parsed.model_id or release.release_id
+    subject_ref = cut(parsed.model_id or release.release_id, _SUBJECT_MAX)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "garak", parsed.artifact.integrity_hash, subject_ref, release.release_id
         ),
         evidence_type=EvidenceType.PROMPT_INJECTION_TEST_RESULT,
-        source=EvidenceSource(name="garak", kind="ai-eval", version=parsed.tool_version),
+        source=EvidenceSource(
+            name="garak",
+            kind="ai-eval",
+            version=_shorten_version(metadata, parsed.tool_version),
+        ),
         producer="garak",
         subject_type=SubjectType.AI_MODEL,
         subject_ref=subject_ref,
@@ -1168,7 +1223,7 @@ def normalize_garak(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count=dict(parsed.findings_count),
-        summary=summary,
+        summary=fit(summary, _SUMMARY_MAX),
         metadata=metadata,
     )
 
@@ -1186,13 +1241,17 @@ def normalize_lm_eval(
     }
     if parsed.model_id:
         metadata["ai_model_id"] = parsed.model_id
-    subject_ref = parsed.model_id or release.release_id
+    subject_ref = cut(parsed.model_id or release.release_id, _SUBJECT_MAX)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "lmeval", parsed.artifact.integrity_hash, subject_ref, release.release_id
         ),
         evidence_type=EvidenceType.AI_SAFETY_EVAL,
-        source=EvidenceSource(name="lm-eval-harness", kind="ai-eval", version=parsed.tool_version),
+        source=EvidenceSource(
+            name="lm-eval-harness",
+            kind="ai-eval",
+            version=_shorten_version(metadata, parsed.tool_version),
+        ),
         producer="lm-eval-harness",
         subject_type=SubjectType.AI_MODEL,
         subject_ref=subject_ref,
@@ -1203,9 +1262,10 @@ def normalize_lm_eval(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count=dict(parsed.findings_count),
-        summary=(
+        summary=fit(
             f"lm-eval-harness covered {parsed.total_tasks} task(s) on "
-            f"{parsed.model_id or 'unknown model'}"
+            f"{parsed.model_id or 'unknown model'}",
+            _SUMMARY_MAX,
         ),
         metadata=metadata,
     )
@@ -1300,7 +1360,7 @@ def normalize_promptfoo(
     }
     if parsed.eval_id:
         metadata["eval_id"] = parsed.eval_id
-    subject_ref = parsed.eval_id or release.release_id
+    subject_ref = cut(parsed.eval_id or release.release_id, _SUBJECT_MAX)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "promptfoo", parsed.artifact.integrity_hash, subject_ref, release.release_id
@@ -1343,7 +1403,7 @@ def normalize_model_card(
         metadata["metrics"] = dict(parsed.metrics)
     if parsed.intended_use:
         metadata["intended_use"] = parsed.intended_use
-    subject_ref = parsed.model_id or release.release_id
+    subject_ref = cut(parsed.model_id or release.release_id, _SUBJECT_MAX)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "modelcard", parsed.artifact.integrity_hash, subject_ref, release.release_id
@@ -1360,7 +1420,9 @@ def normalize_model_card(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count={},
-        summary=(f"Model card ({parsed.shape}) for {parsed.model_id or 'unknown model'}"),
+        summary=fit(
+            f"Model card ({parsed.shape}) for {parsed.model_id or 'unknown model'}", _SUMMARY_MAX
+        ),
         metadata=metadata,
     )
 
@@ -1435,15 +1497,18 @@ def normalize_zap(
     blocking = parsed.findings_count.get("critical", 0) + parsed.findings_count.get("high", 0)
     status = EvidenceStatus.FAILED if blocking > 0 else EvidenceStatus.PASSED
     primary_target = parsed.target_urls[0] if parsed.target_urls else release.release_id
+    metadata: dict[str, Any] = {"targets": parsed.target_urls}
+    producer = _shorten(metadata, "producer", parsed.tool_name, _NAME_MAX)
+    version = _shorten_version(metadata, parsed.tool_version)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "dast", parsed.tool_name, parsed.artifact.integrity_hash, primary_target
         ),
         evidence_type=EvidenceType.DAST_SCAN,
-        source=EvidenceSource(name=parsed.tool_name, kind="dast", version=parsed.tool_version),
-        producer=parsed.tool_name,
+        source=EvidenceSource(name=producer, kind="dast", version=version),
+        producer=producer,
         subject_type=SubjectType.APPLICATION,
-        subject_ref=primary_target,
+        subject_ref=cut(primary_target, _SUBJECT_MAX),
         status=status,
         confidence=ConfidenceLevel.HIGH,
         release_id=release.release_id,
@@ -1452,11 +1517,11 @@ def normalize_zap(
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count=dict(parsed.findings_count),
         summary=(
-            f"{parsed.tool_name} DAST reported {parsed.total_findings} findings "
+            f"{producer} DAST reported {parsed.total_findings} findings "
             f"across {len(parsed.target_urls) or 1} target(s); "
             f"high/critical={blocking}"
         ),
-        metadata={"targets": parsed.target_urls},
+        metadata=metadata,
     )
 
 
@@ -1505,7 +1570,7 @@ def normalize_junit(
         ),
         evidence_type=EvidenceType.TEST_RESULT,
         source=EvidenceSource(name="junit", kind="junit-xml"),
-        producer=parsed.suite_name or "junit",
+        producer=_shorten(metadata, "producer", parsed.suite_name or "junit", _NAME_MAX),
         subject_type=SubjectType.COMMIT,
         subject_ref=release.commit_sha,
         status=status,
@@ -1536,6 +1601,12 @@ def normalize_attestation(
     *,
     artifact_root: str | None = None,
 ) -> NormalizedEvidence:
+    metadata: dict[str, Any] = dict(parsed.metadata)
+    producer = _shorten(metadata, "producer", parsed.producer, _NAME_MAX)
+    subject_ref = _shorten(metadata, "subject_ref", parsed.subject_ref, _SUBJECT_MAX)
+    summary = parsed.summary
+    if summary is not None:
+        summary = _shorten(metadata, "summary", summary, _SUMMARY_MAX, by=fit)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "att",
@@ -1545,17 +1616,17 @@ def normalize_attestation(
         ),
         evidence_type=parsed.evidence_type,
         source=EvidenceSource(name="manual-attestation", kind="attestation"),
-        producer=parsed.producer,
+        producer=producer,
         subject_type=parsed.subject_type,
-        subject_ref=parsed.subject_ref,
+        subject_ref=subject_ref,
         status=parsed.status,
         confidence=parsed.confidence,
         release_id=release.release_id,
         commit_sha=release.commit_sha,
         generated_at=parsed.generated_at,
         raw=_raw_ref(parsed.artifact, artifact_root),
-        summary=parsed.summary,
-        metadata=dict(parsed.metadata),
+        summary=summary,
+        metadata=metadata,
         manual=True,
     )
 
@@ -1698,6 +1769,8 @@ def normalize_workflow_run(
         outcome = f"did not conclude with success ({detail})"
     else:
         outcome = f"ended with {conclusion}"
+    # A workflow is named by its author; the full name stays in metadata.
+    workflow_name = payload.get("workflow_name")
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "wf",
@@ -1710,7 +1783,7 @@ def normalize_workflow_run(
             name="github-actions",
             kind="ci",
             uri=payload.get("html_url"),
-            version=payload.get("workflow_name"),
+            version=None if workflow_name is None else cut(str(workflow_name), _VERSION_MAX),
         ),
         producer="github-actions",
         subject_type=SubjectType.WORKFLOW_RUN,
@@ -1720,7 +1793,9 @@ def normalize_workflow_run(
         release_id=release.release_id,
         commit_sha=release.commit_sha,
         generated_at=None,
-        summary=f"workflow {payload.get('workflow_name')} run {payload.get('run_id')} {outcome}",
+        summary=fit(
+            f"workflow {workflow_name} run {payload.get('run_id')} {outcome}", _SUMMARY_MAX
+        ),
         metadata={**payload, "release_commit_match": match},
     )
 
@@ -1767,7 +1842,7 @@ def _gitlab_doubts(parsed: ParsedGitLabSecurityReport) -> list[str]:
 
 
 def _gitlab_summary(parsed: ParsedGitLabSecurityReport, evidence_type: EvidenceType) -> str:
-    who = f"GitLab {parsed.scan_type} ({parsed.scanner_id})"
+    who = f"GitLab {parsed.scan_type} ({cut(parsed.scanner_id, _NAME_MAX)})"
     if parsed.scan_failed:
         return (
             f"{who} reported that its scan did not complete (scan.status=failure), "
@@ -1814,15 +1889,15 @@ def normalize_gitlab_security_report(
             parsed.artifact.path.name,
             doubt,
         )
+    producer = _shorten(metadata, "producer", parsed.scanner_id, _NAME_MAX)
+    version = _shorten_version(metadata, parsed.scanner_version)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "gitlab", parsed.artifact.integrity_hash, parsed.scan_type, release.release_id
         ),
         evidence_type=evidence_type,
-        source=EvidenceSource(
-            name=parsed.scanner_id, kind=source_kind, version=parsed.scanner_version
-        ),
-        producer=parsed.scanner_id,
+        source=EvidenceSource(name=producer, kind=source_kind, version=version),
+        producer=producer,
         subject_type=SubjectType.COMMIT if on_commit else SubjectType.ARTIFACT,
         subject_ref=release.commit_sha
         if on_commit
@@ -1832,7 +1907,7 @@ def normalize_gitlab_security_report(
         classification=EvidenceClassification(
             confidence=ConfidenceLevel.HIGH,
             reason="driver_match",
-            driver_name=parsed.scanner_id,
+            driver_name=cut(parsed.scanner_id, _DRIVER_NAME_MAX),
         ),
         release_id=release.release_id,
         commit_sha=release.commit_sha,
