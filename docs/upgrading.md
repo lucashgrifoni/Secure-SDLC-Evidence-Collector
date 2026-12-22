@@ -17,7 +17,8 @@ version writes. The verdict now comes from garak's own `eval` records, so
 
 - A probe with a hit makes the evidence `failed`.
 - A report with no hit that does not cover the whole run is `invalid`: the run
-  was interrupted, a line could not be read, or a probe has no evaluated output.
+  was interrupted, a line could not be read, or a detector evaluated no output
+  of a probe.
   The summary and `metadata.incomplete` say why, and an unreadable line is also
   listed in `collection_errors`.
 - `metadata.probes[].attempts` and `metadata.total_attempts` count the outputs

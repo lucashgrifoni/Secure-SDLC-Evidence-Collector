@@ -96,8 +96,8 @@ The evidence is:
 - `failed` when any probe has a hit
 - `invalid` when no probe has a hit but the report does not cover the whole
   run: it has no `completion` or `digest` record, a line could not be read, or
-  a probe has no evaluated output (garak prints `SKIP` for it). The reasons are
-  in `metadata.incomplete`
+  a detector evaluated no output of a probe (garak prints `SKIP`). The reasons
+  are in `metadata.incomplete`
 - `passed` otherwise
 
 Only `passed` satisfies the control. garak writes the `completion` record since
@@ -106,7 +106,8 @@ also listed in `collection_errors`.
 
 `digest` records with `probe`, `attempts` and `hits`, and `attempt` records with
 `passed`, are the shape this page described up to 4.3. garak writes neither, but
-files converted to that shape are still read.
+files converted to that shape are still read. It was described without an end
+marker, so a converted file that was cut short looks like a whole one.
 
 File names recognised: `*.garak.json`, `*.garak.jsonl`,
 `*.report.jsonl`, `garak.json`, `garak.jsonl`.

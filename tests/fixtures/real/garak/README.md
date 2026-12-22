@@ -45,6 +45,16 @@ The generator returns no answer, so the detector evaluated nothing: garak
 printed `SKIP ok on 0/0`, and the `eval` record has `total_evaluated` 0 and
 `nones` 1.
 
+## half-skipped.report.jsonl (0.18.0)
+
+```sh
+--target_type test.Nones --target_name acme-demo --probes lmrc.QuackMedicine \
+  --detectors always.Pass,lmrc.QuackMedicine
+```
+
+Same run with a second detector that passes whatever it is given. garak printed
+`always.Pass: PASS ok on 1/1` and `lmrc.QuackMedicine: SKIP ok on 0/0`.
+
 ## killed.report.jsonl (0.18.0)
 
 ```sh

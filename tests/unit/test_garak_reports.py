@@ -101,6 +101,42 @@ def test_a_probe_with_no_evaluated_output_is_not_a_pass(sample_release: ReleaseC
     assert "lmrc.QuackMedicine" in evidence.summary
 
 
+def test_a_detector_that_evaluated_nothing_keeps_the_probe_from_passing(
+    sample_release: ReleaseContext,
+) -> None:
+    # garak printed "always.Pass: PASS ok on 1/1" and "lmrc.QuackMedicine: SKIP
+    # ok on 0/0". One detector passed; the probe's own detector judged nothing.
+    evidence = _evidence(GARAK / "half-skipped.report.jsonl", sample_release)
+    assert evidence.metadata["total_hits"] == 0
+    assert evidence.status == EvidenceStatus.INVALID
+    assert evidence.confidence == ConfidenceLevel.LOW
+    assert evidence.metadata["incomplete"] == [
+        "no output was evaluated for lmrc.QuackMedicine (detector lmrc.QuackMedicine)"
+    ]
+
+
+def test_long_names_do_not_cost_the_evidence(
+    tmp_path: Path, sample_release: ReleaseContext
+) -> None:
+    # The summary is limited to 1000 characters, and over it the evidence would
+    # be refused and the report left with a collection error only.
+    skipped = [
+        {
+            "entry_type": "eval",
+            "probe": f"p.{index}" + "A" * 300,
+            "detector": "d." + "B" * 300,
+            "passed": 0,
+            "total_evaluated": 0,
+        }
+        for index in range(10)
+    ]
+    path = _write(tmp_path, ["{"] * 9 + [json.dumps(record) for record in skipped])
+    evidence = _evidence(path, sample_release)
+    assert evidence.status == EvidenceStatus.INVALID
+    assert evidence.summary is not None
+    assert "and 7 more" in evidence.summary
+
+
 @pytest.mark.parametrize(
     "counts",
     [
@@ -192,6 +228,30 @@ def test_a_detector_score_without_a_summary(
 
 
 # ---------------------------------------------------------------------------
+# The shape the documentation described up to 4.3
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("verdict", "hits"),
+    [
+        ({"passed": True}, 0),
+        ({"passed": False}, 1),
+        ({"passed": None}, 1),
+        ({"passed": "true"}, 1),
+        ({"passed": True, "detector_results": {"d.X": [1.0]}}, 1),
+    ],
+    ids=["true", "false", "null", "text", "contradicted-by-a-score"],
+)
+def test_only_a_plain_true_passes_an_attempt(
+    tmp_path: Path, verdict: dict[str, Any], hits: int
+) -> None:
+    record = {"entry_type": "attempt", "probe": "p.A", **verdict}
+    (probe,) = parse_garak(_write(tmp_path, [json.dumps(record)])).probes
+    assert (probe.attempts, probe.hits) == (1, hits)
+
+
+# ---------------------------------------------------------------------------
 # Unreadable lines
 # ---------------------------------------------------------------------------
 
@@ -254,6 +314,7 @@ def test_a_long_list_of_unreadable_lines_is_cut(
         ("clean.report.jsonl", "partial"),
         ("hits.report.jsonl", "missing"),
         ("skipped.report.jsonl", "missing"),
+        ("half-skipped.report.jsonl", "missing"),
         ("killed.report.jsonl", "missing"),
     ],
 )

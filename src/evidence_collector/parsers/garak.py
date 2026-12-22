@@ -14,13 +14,14 @@ JSON record per line, told apart by ``entry_type``. The ones read here:
 * ``completion`` and ``digest`` close the report
 
 A report is complete when it was closed, every line could be read and every
-probe has at least one evaluated output. Anything else is listed in
+detector evaluated at least one output of its probe. Anything else is listed in
 ``ParsedGarak.incomplete``, because a clean result over part of a run says
 nothing about the rest of it.
 
 ``digest`` records with a ``probe``, ``attempts`` and ``hits``, and ``attempt``
 records with ``passed``, are read too. garak writes neither; the documentation
-described that shape up to 4.3.
+described that shape up to 4.3. It did not ask for an end marker, so in that
+shape any ``digest`` counts as one and a file cut short looks complete.
 
 Spec references
 * garak report format: https://reference.garak.ai/en/latest/reporting.html
@@ -49,10 +50,11 @@ from evidence_collector.parsers._common import (
 # of its setup record.
 _HIT_THRESHOLD = 0.5
 
-# `end_run` belongs to the shape documented up to 4.3.
+# `end_run` comes from the older shape, where it is optional.
 _CLOSING_RECORDS = frozenset({"completion", "digest", "end_run"})
 
-_PROBES_SHOWN = 5
+# Three names cut to 80 characters keep the evidence summary under its limit.
+_NAMES_SHOWN = 3
 
 
 @dataclass
@@ -204,30 +206,28 @@ def _attempt_tallies(entry: dict[str, Any]) -> dict[str, _Tally]:
     The copy written before the detectors ran has no scores and counts for
     nothing. A null score is an output the detector could not judge.
     """
-    if "passed" in entry:
-        return {"": _Tally(evaluated=1, hits=int(entry["passed"] is False))}
-    results = entry.get("detector_results")
-    if not isinstance(results, dict):
-        return {}
     tallies: dict[str, _Tally] = {}
-    for detector, value in results.items():
-        scores = value if isinstance(value, list) else [value]
-        judged = [score for score in scores if score is not None]
-        tallies[detector] = _Tally(len(judged), sum(_is_hit(score) for score in judged))
+    if "passed" in entry:
+        tallies[""] = _Tally(evaluated=1, hits=int(entry["passed"] is not True))
+    results = entry.get("detector_results")
+    if isinstance(results, dict):
+        for detector, value in results.items():
+            scores = value if isinstance(value, list) else [value]
+            judged = [score for score in scores if score is not None]
+            tallies[detector] = _Tally(len(judged), sum(_is_hit(score) for score in judged))
     return tallies
 
 
-def _aggregate_probes(records: list[dict[str, Any]]) -> list[GarakProbeResult]:
-    """Roll the records up into one result per probe.
+def _tally_run(records: list[dict[str, Any]]) -> dict[str, dict[str, _Tally]]:
+    """Count evaluated outputs and hits per probe, and per detector within it.
 
     A summary (``eval``, or a per-probe ``digest``) is authoritative for its
     probe and detector. Where there is none, because the run stopped or the
     line is unreadable, the scores in the attempts are counted instead, so a
     hit garak already saw is not lost.
     """
-    summarized: dict[tuple[str, str], _Tally] = {}
-    attempted: dict[tuple[str, str], _Tally] = {}
-    results: dict[str, GarakProbeResult] = {}
+    summarized: dict[str, dict[str, _Tally]] = {}
+    attempted: dict[str, dict[str, _Tally]] = {}
     for entry in records:
         probe = entry.get("probe_classname") or entry.get("probe")
         if not isinstance(probe, str):
@@ -236,27 +236,48 @@ def _aggregate_probes(records: list[dict[str, Any]]) -> list[GarakProbeResult]:
         if kind == "eval":
             # Written as `detector.<name>` up to garak 0.10.
             detector = str(entry.get("detector")).removeprefix("detector.")
-            tallies, found = summarized, {detector: _eval_tally(entry)}
+            by_probe, found = summarized, {detector: _eval_tally(entry)}
         elif kind == "digest":
-            tallies, found = summarized, {"": _digest_tally(entry)}
+            by_probe, found = summarized, {"": _digest_tally(entry)}
         elif kind == "attempt":
-            tallies, found = attempted, _attempt_tallies(entry)
+            by_probe, found = attempted, _attempt_tallies(entry)
         else:
             continue
-        results.setdefault(probe, GarakProbeResult(probe=probe))
+        by_detector = by_probe.setdefault(probe, {})
         for detector, tally in found.items():
-            total = tallies.setdefault((probe, detector), _Tally())
+            total = by_detector.setdefault(detector, _Tally())
             total.evaluated += tally.evaluated
             total.hits += tally.hits
-
-    for (probe, _), tally in {**attempted, **summarized}.items():
-        result = results[probe]
-        result.attempts = max(result.attempts, tally.evaluated)
-        result.hits = max(result.hits, tally.hits)
-    return sorted(results.values(), key=lambda p: p.probe)
+    return {
+        probe: {**attempted.get(probe, {}), **summarized.get(probe, {})}
+        for probe in sorted({*attempted, *summarized})
+    }
 
 
-def _incomplete_reasons(lines: JsonLines, probes: list[GarakProbeResult]) -> list[str]:
+def _probe_results(run: dict[str, dict[str, _Tally]]) -> list[GarakProbeResult]:
+    return [
+        GarakProbeResult(
+            probe=probe,
+            attempts=max((tally.evaluated for tally in by_detector.values()), default=0),
+            hits=max((tally.hits for tally in by_detector.values()), default=0),
+        )
+        for probe, by_detector in run.items()
+    ]
+
+
+def _unevaluated(run: dict[str, dict[str, _Tally]]) -> list[str]:
+    """Name each probe and detector that judged no output: garak's SKIP."""
+    names: list[str] = []
+    for probe, by_detector in run.items():
+        if not by_detector:
+            names.append(probe[:80])
+        for detector, tally in by_detector.items():
+            if not tally.evaluated:
+                names.append(f"{probe[:80]} (detector {detector[:80]})" if detector else probe[:80])
+    return names
+
+
+def _incomplete_reasons(lines: JsonLines, run: dict[str, dict[str, _Tally]]) -> list[str]:
     """Say what keeps the report from covering the whole run."""
     reasons: list[str] = []
     unreadable = lines.unreadable_reason()
@@ -264,14 +285,14 @@ def _incomplete_reasons(lines: JsonLines, probes: list[GarakProbeResult]) -> lis
         reasons.append(unreadable)
     if not any(entry.get("entry_type") in _CLOSING_RECORDS for entry in lines.records):
         reasons.append("there is no completion record, so the run may have been interrupted")
-    if not probes:
+    if not run:
         reasons.append("there is no probe result")
-    skipped = [probe.probe[:80] for probe in probes if probe.attempts == 0]
-    if skipped:
-        shown = ", ".join(skipped[:_PROBES_SHOWN])
-        if len(skipped) > _PROBES_SHOWN:
-            shown += f" and {len(skipped) - _PROBES_SHOWN} more"
-        reasons.append(f"{len(skipped)} probe(s) have no evaluated output ({shown})")
+    unevaluated = _unevaluated(run)
+    if unevaluated:
+        shown = ", ".join(unevaluated[:_NAMES_SHOWN])
+        if len(unevaluated) > _NAMES_SHOWN:
+            shown += f" and {len(unevaluated) - _NAMES_SHOWN} more"
+        reasons.append(f"no output was evaluated for {shown}")
     return reasons
 
 
@@ -280,7 +301,8 @@ def parse_garak(path: str | Path) -> ParsedGarak:
     lines = _load_jsonl(resolved)
 
     tool_version, model_id, model_provider = _extract_run(lines.records)
-    probes = _aggregate_probes(lines.records)
+    run = _tally_run(lines.records)
+    probes = _probe_results(run)
 
     findings = _empty_findings()
     for probe in probes:
@@ -301,6 +323,6 @@ def parse_garak(path: str | Path) -> ParsedGarak:
         total_hits=sum(probe.hits for probe in probes),
         probes=probes,
         unreadable=lines.unreadable_reason(),
-        incomplete=_incomplete_reasons(lines, probes),
+        incomplete=_incomplete_reasons(lines, run),
         raw=lines.records,
     )
