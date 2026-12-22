@@ -34,6 +34,7 @@ same writer, for the same reason: the two must describe one bundle.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import glob
 import logging
@@ -113,18 +114,14 @@ def _sign(descriptor: int, held: bool) -> None:
     os.fsync(descriptor)
 
 
-def _owner(content: str) -> str:
-    """The writer a lock names, and nothing else: the file may be a link to another one."""
-    return ", ".join(
-        re.findall(r"^(?:pid=\d+|host=[\w.-]+|started=[\d:.T+-]+)$", content, re.MULTILINE)
-    )
+def _owner(lines: list[str]) -> str:
+    """The writer a lock names. Nothing else in the file is worth repeating."""
+    patterns = (r"pid=\d+", r"host=[\w.-]+", r"started=[\d:.T+-]+")
+    found = (next((line for line in lines if re.fullmatch(p, line)), "") for p in patterns)
+    return ", ".join(filter(None, found))
 
 
-def _busy(lock: Path) -> OSError:
-    try:
-        owner = _owner(lock.read_text(encoding="utf-8", errors="replace"))
-    except OSError:
-        owner = ""
+def _busy(lock: Path, owner: str = "") -> OSError:
     return OSError(
         errno.EBUSY,
         f"Another writer owns {lock}{f' ({owner})' if owner else ''}. If no "
@@ -133,31 +130,40 @@ def _busy(lock: Path) -> OSError:
     )
 
 
-def _take_over(lock: Path) -> int | None:
+def _open_lock(lock: Path) -> int:
+    """Open a lock that is there. Refuses a link, a pipe or a device of that name."""
+    if not stat.S_ISREG(os.lstat(lock).st_mode):
+        raise OSError(errno.EINVAL, "not a regular file", str(lock))
+    # The flags cover a change between the two calls. Windows has neither.
+    flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    return os.open(lock, os.O_RDWR | _BINARY | flags)
+
+
+def _take_over(lock: Path) -> tuple[int | None, str]:
     """The descriptor of a lock whose writer has ended, now held by this process.
 
     None when that is not certain. A lock without the mark comes from a version
     that held none, and the system lock of another machine or another system may
-    not be visible from here.
+    not be visible from here. The second value is the writer the lock names.
     """
+    owner = ""
     try:
-        descriptor = os.open(lock, os.O_RDWR | _BINARY)
+        descriptor = _open_lock(lock)
     except OSError:
-        return None
-    try:
-        if _hold(descriptor):
-            os.lseek(descriptor, 0, os.SEEK_SET)
-            content = os.read(descriptor, 4096).decode("utf-8", errors="replace")
-            known = {f"host={socket.gethostname()}", _SYSTEM_LOCK} <= set(content.splitlines())
-            # Its writer may have deleted it, as every writer does at the end,
-            # after this process opened it. A link is not a lock either.
-            if known and os.path.samestat(os.fstat(descriptor), os.lstat(lock)):
-                _report_abandoned(lock, _owner(content))
-                return descriptor
-    except OSError:
-        pass
+        return None, owner
+    with contextlib.suppress(OSError):
+        held = _hold(descriptor)
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        lines = os.read(descriptor, 4096).decode("utf-8", errors="replace").splitlines()
+        owner = _owner(lines)
+        known = {f"host={socket.gethostname()}", _SYSTEM_LOCK} <= set(lines)
+        # Its writer may have deleted it, as every writer does at the end, after
+        # this process opened it.
+        if held and known and os.path.samestat(os.fstat(descriptor), os.lstat(lock)):
+            _report_abandoned(lock, owner)
+            return descriptor, owner
     os.close(descriptor)
-    return None
+    return None, owner
 
 
 def _report_abandoned(lock: Path, owner: str) -> None:
@@ -201,9 +207,9 @@ def _acquire(lock: Path) -> tuple[int, bool]:
             # Another writer may hold it for a moment, to see whether it is in use.
             return descriptor, _hold(descriptor, attempts=_LOCK_RETRIES)
         except FileExistsError as exc:
-            abandoned = _take_over(lock)
+            abandoned, owner = _take_over(lock)
             if abandoned is None:
-                raise _busy(lock) from exc
+                raise _busy(lock, owner) from exc
             return abandoned, True
         except PermissionError as exc:
             if not _WINDOWS:

@@ -8,6 +8,7 @@ import multiprocessing
 import os
 import socket
 import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from multiprocessing.process import BaseProcess
@@ -124,6 +125,43 @@ def test_the_refusal_shows_nothing_but_the_writer(tmp_path: Path) -> None:
     assert "(pid=12)" in str(refused.value)
     assert "x1y2" not in str(refused.value)
     assert "not-a-pid" not in str(refused.value)
+
+
+def test_the_refusal_stays_short_for_a_large_file(tmp_path: Path) -> None:
+    (tmp_path / ".bundle.json.lock").write_text("pid=12\n" * 500_000, encoding="utf-8")
+
+    with pytest.raises(OSError, match="Another writer owns") as refused:
+        write_atomic(tmp_path / "bundle.json", "new")
+
+    assert str(refused.value).count("pid=12") == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no such files on Windows")
+@pytest.mark.parametrize("linked", [False, True], ids=["pipe", "link-to-a-pipe"])
+def test_a_pipe_in_place_of_the_lock_does_not_stop_the_command(
+    tmp_path: Path, linked: bool
+) -> None:
+    """Opening a pipe to read it waits for somebody to write."""
+    lock = tmp_path / ".bundle.json.lock"
+    pipe = tmp_path / "pipe" if linked else lock
+    if sys.platform != "win32":
+        os.mkfifo(pipe)
+    if linked:
+        lock.symlink_to(pipe)
+    refused: list[str] = []
+
+    def write() -> None:
+        try:
+            write_atomic(tmp_path / "bundle.json", "new")
+        except OSError as exc:
+            refused.append(str(exc))
+
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+    writer.join(10)
+
+    assert not writer.is_alive(), "still waiting for the pipe"
+    assert "Another writer owns" in refused[0]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a link needs a privilege on Windows")
