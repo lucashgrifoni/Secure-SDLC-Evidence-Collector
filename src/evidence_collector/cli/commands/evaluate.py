@@ -74,7 +74,7 @@ def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[Coll
 
 
 def evaluate(
-    evidence_path: Path,
+    evidence_paths: list[Path],
     application: str,
     repository: str,
     release_id: str,
@@ -112,22 +112,26 @@ def evaluate(
         raise typer.BadParameter(
             f"--risk-mode must be 'off' or 'epss-weighted'; got '{risk_mode}'."
         )
-    try:
-        evidence, collection_errors = _read_evidence_file(evidence_path)
-        # The same artifact can reach the file twice, for example when the
-        # output of two CI jobs is merged. `run` keeps one record; so does this.
-        evidence, collisions = deduplicate_evidence(evidence)
-        if collisions:
-            raise ValueError("; ".join(collision.reason for collision in collisions))
-    except UNREADABLE_INPUT as exc:
-        report_error(
-            f"Invalid evidence file {evidence_path}",
-            exc,
-            event="evaluate_failed",
-            evidence=str(evidence_path),
-            error_type=type(exc).__name__,
-        )
-        raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+    evidence: list[NormalizedEvidence] = []
+    collection_errors: list[CollectionError] = []
+    for evidence_path in evidence_paths:
+        try:
+            records, errors = _read_evidence_file(evidence_path)
+            # The same artifact can come twice, in one file or from two CI
+            # jobs. `run` keeps one record; so does this.
+            evidence, collisions = deduplicate_evidence([*evidence, *records])
+            if collisions:
+                raise ValueError("; ".join(collision.reason for collision in collisions))
+        except UNREADABLE_INPUT as exc:
+            report_error(
+                f"Invalid evidence file {evidence_path}",
+                exc,
+                event="evaluate_failed",
+                evidence=str(evidence_path),
+                error_type=type(exc).__name__,
+            )
+            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+        collection_errors += [error for error in errors if error not in collection_errors]
 
     app_ = build_application(application, repository, environment, owner_team)
     release = build_release(release_id, commit_sha, branch)
@@ -181,8 +185,13 @@ def register(app: typer.Typer) -> None:
 
     @app.command("evaluate")
     def cmd_evaluate(
-        evidence_path: Annotated[
-            Path, typer.Option("--evidence", help="Path to the evidence file written by collect")
+        evidence_paths: Annotated[
+            list[Path],
+            typer.Option(
+                "--evidence",
+                help="Evidence file written by collect (can be given multiple times; the "
+                "records are merged)",
+            ),
         ],
         application: Annotated[str, typer.Option(help="Application name")],
         repository: Annotated[str, typer.Option(help="Repository reference")],
@@ -264,7 +273,7 @@ def register(app: typer.Typer) -> None:
     ) -> None:
         """Evaluate an existing evidence list and produce the full bundle outputs."""
         evaluate(
-            evidence_path=evidence_path,
+            evidence_paths=evidence_paths,
             application=application,
             repository=repository,
             release_id=release_id,

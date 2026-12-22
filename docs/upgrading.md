@@ -147,6 +147,13 @@ had no source. The `@id` of a document changes with its content.
   produce a bundle that recorded no failure at all.
 - The `evaluate_failed` event also carries `evidence` and `error_type`.
 
+### More than one `--evidence`
+
+`evaluate` and `bundle` merge the files when `--evidence` is given more than
+once. They used to read the last one and say nothing about the others, so a
+command that repeated the option gets more evidence now, and its verdict can
+change. Two different records with one evidence id exit `3`.
+
 ### EPSS and KEV feeds, and control catalogs
 
 `enrich` attaches the same intelligence and reaches the same verdict for the

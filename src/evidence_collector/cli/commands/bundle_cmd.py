@@ -16,8 +16,13 @@ def register(app: typer.Typer) -> None:
 
     @app.command("bundle")
     def cmd_bundle(
-        evidence_path: Annotated[
-            Path, typer.Option("--evidence", help="Path to the evidence JSON produced by `collect`")
+        evidence_paths: Annotated[
+            list[Path],
+            typer.Option(
+                "--evidence",
+                help="Evidence file written by collect (can be given multiple times; the "
+                "records are merged)",
+            ),
         ],
         application: Annotated[str, typer.Option(help="Application name")],
         repository: Annotated[str, typer.Option(help="Repository reference, e.g. owner/repo")],
@@ -46,7 +51,7 @@ def register(app: typer.Typer) -> None:
         Use `evaluate` when you need any of them.
         """
         evaluate(
-            evidence_path=evidence_path,
+            evidence_paths=evidence_paths,
             application=application,
             repository=repository,
             release_id=release_id,
