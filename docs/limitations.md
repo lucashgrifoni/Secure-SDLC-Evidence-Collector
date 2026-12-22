@@ -481,7 +481,11 @@ not care which you choose.
   low-severity-only run counts as a meaningful SAST check.
 - Waivers (`exceptions/*.yaml`) that are expired vs. valid — the
   collector flags expiry but never decides whether the waiver should
-  have existed.
+  have existed. A waiver with no `scope` covers every application and
+  release, and nothing limits how long one lasts. Both are accepted. `run`,
+  `evaluate`, the reports and the `exceptions` commands point out a waiver
+  that has no scope or lasts more than 92 days. The approver is text from the
+  file, and nobody checks that this person exists or can approve.
 - DAST coverage on an API release where only UI was scanned — the
   collector sees a `dast_scan`, not its coverage.
 

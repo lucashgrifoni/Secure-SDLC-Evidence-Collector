@@ -123,7 +123,7 @@ observe metadata (which repos we're reading). We accept this.
 | Threat                                | Mitigation                                                                                                                  |
 |---------------------------------------|-----------------------------------------------------------------------------------------------------------------------------|
 | **Catalog override that disables critical controls** | `--catalog` fully replaces the default catalog by design (ADR-0005); the operator explicitly opted in. The bundle records the catalog source so an auditor can review it. |
-| **Waiver abuse** (perpetual exception) | Exceptions are time-bound (`expires_at`) and validated; expired waivers do not apply. Justifications under 10 chars are rejected at the Pydantic layer to discourage rubber-stamp text. |
+| **Waiver abuse** (perpetual exception) | Exceptions have an end (`expires_at`) and expired waivers do not apply. Justifications under 10 chars are rejected at the Pydantic layer to discourage rubber-stamp text. Residual: nothing limits the window, and a waiver with no `scope` covers every application and release. The console, the events and the reports point out a waiver that has no scope or lasts more than 92 days, and the release manager decides. |
 | **Score manipulation via duplicate evidence** | Evidence is normalized and deduplicated by SHA-256; duplicate paths producing the same hash count once.                     |
 
 ### 2.4 Outputs and signing

@@ -80,7 +80,9 @@ Missing critical  ORG-CODE-REVIEW:code_review,
 ```
 
 The CLI records `waived=1` because the waiver scope matches and
-`SSDF-PW.1` (medium) is covered by the demo exception. The release
+`SSDF-PW.1` (medium) is covered by the demo exception. The output ends
+with `Waivers to check`, because this one lasts 3528 days: the demo has to
+keep working, and a real waiver should not last this long. The release
 status nevertheless stays `not_ready` because four **critical**
 controls still lack required evidence (this run intentionally omits
 `--attestations-dir`). That is the contract: a waiver narrows the

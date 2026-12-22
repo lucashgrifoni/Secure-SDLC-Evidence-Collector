@@ -71,7 +71,9 @@ evidence does not claim an environment nobody asserted.
   are rewritten against, so the bundle records repo-relative paths
   instead of leaking local filesystem locations. Recommended in CI.
 - `--exceptions-dir PATH` — folder with YAML/JSON waiver files
-  (repeatable).
+  (repeatable). The output ends with the waivers to check: one that waived a
+  control although it has no `scope` or lasts more than 92 days, and one that
+  names a control the catalog does not have. They do not change the verdict.
 - `--fail-on ready|conditional|not_ready` — severity at which the exit
   status turns non-zero. Default `not_ready`; `ready` is accepted and behaves
   like `conditional`. See [Exit codes](#exit-codes).

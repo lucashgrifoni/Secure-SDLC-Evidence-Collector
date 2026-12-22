@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
 
+from evidence_collector.application.orchestrator import build_bundle
 from evidence_collector.controls import default_catalog, evaluate_controls
 from evidence_collector.domain.enums import (
     ConfidenceLevel,
@@ -105,6 +106,49 @@ def test_waiver_turns_missing_control_into_waived() -> None:
     summary = build_summary(catalog, evaluations, gaps)
     assert summary.release_status == ReleaseStatus.NOT_READY
     assert summary.controls_waived == 1
+
+
+class _TickingClock(datetime):
+    """A clock that moves an hour each time somebody reads it."""
+
+    reads = 0
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> _TickingClock:
+        cls.reads += 1
+        return cls(2026, 4, 10, 12 + cls.reads, tzinfo=tz)
+
+
+def test_one_instant_decides_every_waiver_and_dates_the_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A waiver that expires during the run must not hold for some controls only."""
+    monkeypatch.setattr(_TickingClock, "reads", 0)
+    for module in ("controls.engine", "application.orchestrator", "domain.models"):
+        monkeypatch.setattr(f"evidence_collector.{module}.datetime", _TickingClock, raising=False)
+    controls = ("ORG-CODE-REVIEW", "ORG-RELEASE-APPROVAL", "ORG-REL-ROLLBACK")
+    waivers = [
+        EvidenceException(
+            exception_id=f"EXC-{number}",
+            control_id=control_id,
+            approver="appsec-lead",
+            approved_at=datetime(2026, 4, 1, tzinfo=UTC),
+            expires_at=datetime(2026, 4, 10, 15, 30, tzinfo=UTC),
+            justification="The review happened outside the repository.",
+        )
+        for number, control_id in enumerate(controls)
+    ]
+
+    bundle, _ = build_bundle(
+        Application(name="payments-api", repository="acme/payments-api"),
+        ReleaseContext(release_id="2026.04.10", commit_sha="abcdef1234567890"),
+        [],
+        exceptions=waivers,
+    )
+
+    statuses = [e.evaluation_status for e in bundle.control_evaluations if e.control_id in controls]
+    assert statuses == [ControlEvaluationStatus.WAIVED] * 3
+    assert {e.evaluated_at for e in bundle.control_evaluations} == {bundle.generated_at}
 
 
 def test_expired_waiver_does_not_apply() -> None:

@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC
 from functools import cache
 from importlib.resources import files
 
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
 from evidence_collector.controls.engine import exception_not_in_force_reason
-from evidence_collector.domain.enums import ControlEvaluationStatus
+from evidence_collector.controls.waivers import (
+    applied_exception_ids,
+    bundle_clock,
+    coverage_warnings,
+    unknown_control,
+)
 from evidence_collector.domain.models import EvidenceBundle, EvidenceException
 from evidence_collector.scoring.risk import risk_weighted_status
 
@@ -54,6 +58,7 @@ def get_environment() -> Environment:
     env.filters["md"] = md_escape
     env.filters["md_code"] = md_code
     env.globals["split_exceptions"] = split_exceptions
+    env.globals["coverage_warnings"] = coverage_warnings
     env.globals["risk_weighted_status"] = risk_weighted_status
     return env
 
@@ -75,30 +80,22 @@ def split_exceptions(
     the control is waived, yet the report would call its waiver expired.
     Every other waiver is listed as not in force, with the engine's reason.
     """
-    applied = {
-        ref
-        for evaluation in bundle.control_evaluations
-        if evaluation.evaluation_status is ControlEvaluationStatus.WAIVED
-        for ref in evaluation.exception_refs
-    }
-    application = bundle.application.name
-    release_id = bundle.release.release_id
-    # Waiver windows are timezone-aware; a naive bundle clock means UTC.
-    now = bundle.generated_at
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=UTC)
+    applied = applied_exception_ids(bundle)
+    catalog_ids = [evaluation.control_id for evaluation in bundle.control_evaluations]
+    release = (bundle.application.name, bundle.release.release_id, bundle_clock(bundle))
     in_force: list[EvidenceException] = []
     not_in_force: list[tuple[EvidenceException, str]] = []
     for exc in bundle.exceptions:
         if exc.exception_id in applied:
             in_force.append(exc)
             continue
-        reason = exception_not_in_force_reason(exc, application, release_id, now)
-        # Valid by its dates and scope, yet no control was waived by it: the
-        # control it names was met, partial or missing on its own terms.
-        not_in_force.append(
-            (exc, reason or "not applied: no control in this release was waived by it")
-        )
+        reason = exception_not_in_force_reason(exc, *release)
+        if reason is None:
+            # Valid by its dates and scope, yet no control was waived by it: the
+            # catalog has no such control, or its evidence was enough.
+            unknown = unknown_control(exc.control_id, catalog_ids)
+            reason = f"not applied: {unknown or 'no control in this release was waived by it'}"
+        not_in_force.append((exc, reason))
     return in_force, not_in_force
 
 

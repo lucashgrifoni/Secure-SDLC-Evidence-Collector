@@ -15,6 +15,11 @@ from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.controls.waivers import (
+    LONG_WAIVER_DAYS,
+    coverage_warnings,
+    waiver_days,
+)
 from evidence_collector.domain.models import EvidenceException
 from evidence_collector.parsers import parse_exception
 from evidence_collector.parsers._common import ParseError
@@ -119,7 +124,7 @@ def register(app: typer.Typer) -> None:
                 continue
             try:
                 exception = parse_exception(path)
-            except (ParseError, FileNotFoundError) as exc:
+            except (ParseError, OSError) as exc:
                 invalid += 1
                 report_error(
                     _file_prefix("Invalid", path, exc),
@@ -133,6 +138,7 @@ def register(app: typer.Typer) -> None:
             # still worth saying out loud: a well-formed waiver that expired
             # waives nothing, and silence here reads as approval.
             now = datetime.now(tz=UTC)
+            warnings = coverage_warnings(exception)
             if is_json_logs():
                 emit_event(
                     "exception_validated",
@@ -140,16 +146,19 @@ def register(app: typer.Typer) -> None:
                     exception=exception.model_dump(mode="json"),
                     in_force=_in_force(exception, now),
                     scope_evaluated=False,
+                    warnings=warnings,
                 )
                 continue
-            expiry_note = _window_note(exception, now)
+            notes = _window_note(exception, now)
+            if warnings:
+                notes += f" [status.warn]({', '.join(warnings)})[/status.warn]"
             # Waiver fields are free text from the file: escaped, so `[/x]` in
             # an approver cannot raise MarkupError and `[tag]` is not dropped.
             console.print(
                 f"[status.ok]{escape(exception.exception_id)}[/status.ok] valid · "
                 f"control={escape(exception.control_id)} · "
                 f"approver={escape(exception.approver)} "
-                f"· expires_at={exception.expires_at.isoformat()}{expiry_note}"
+                f"· expires_at={exception.expires_at.isoformat()}{notes}"
             )
         if invalid:
             raise typer.Exit(code=EXIT_INPUT_ERROR)
@@ -195,7 +204,7 @@ def register(app: typer.Typer) -> None:
                 continue
             try:
                 exc = parse_exception(path)
-            except (ParseError, FileNotFoundError) as err:
+            except (ParseError, OSError) as err:
                 invalid += 1
                 report_error(
                     _file_prefix("Skipped", path, err),
@@ -235,6 +244,10 @@ def register(app: typer.Typer) -> None:
                     f"[status.warn]{expires_cell} (not yet in effect until "
                     f"{exc.approved_at.isoformat()})[/status.warn]"
                 )
+            elif waiver_days(exc) > LONG_WAIVER_DAYS:
+                expires_cell = (
+                    f"[status.warn]{expires_cell} (lasts {waiver_days(exc)} days)[/status.warn]"
+                )
             if is_json_logs():
                 emit_event(
                     "exception_listed",
@@ -242,6 +255,7 @@ def register(app: typer.Typer) -> None:
                     exception=exc.model_dump(mode="json"),
                     in_force=in_force,
                     scope_evaluated=False,
+                    warnings=coverage_warnings(exc),
                 )
                 continue
             table.add_row(
@@ -249,7 +263,7 @@ def register(app: typer.Typer) -> None:
                 escape(exc.control_id),
                 escape(exc.approver),
                 expires_cell,
-                escape(", ".join(scope_bits)) or "global",
+                escape(", ".join(scope_bits)) or "[status.warn]global[/status.warn]",
             )
         if is_json_logs():
             emit_event(

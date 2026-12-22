@@ -30,6 +30,7 @@ or `null` where the text says so.
 | `bundle_built` | `run`, `evaluate`, `bundle` | The bundle was written. This is the gate result. | `bundle_id`, `release_status`, `coverage`, `confidence`, `controls_met`, `controls_partial`, `controls_missing`, `controls_waived`, `controls_not_applicable`, `evidence_count`, `collection_error_count`, `missing_critical_evidence`, `risk_rationale`, `bundle_json`, `report_md`, `summary_html` |
 | `collection_error` | `run`, `evaluate`, `bundle`, `collect` | One line per entry in the bundle's `collection_errors` (or, for `collect`, in the evidence file): a missing directory, an unreadable or refused file, a part of a file that gave no evidence | `path`, `reason` |
 | `artifact_ignored` | `run`, `collect` | A file in an artifacts directory matched no parser | `path` |
+| `waiver_warning` | `run`, `evaluate` | A waiver to check. It waived a control of this release and covers every application and release or lasts more than 92 days, or it is in force for this release and names a control the catalog does not have. The verdict does not change. | `exception_id`, `control_id`, `warnings` (one text for each reason) |
 | `artifact_root_mismatch` | `run`, `collect`, `evaluate` | `--artifact-root` does not exist or does not contain an input directory, so absolute paths stay in the output | `artifact_root`, `root_exists`, `outside` |
 | `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output` |
 | `run_failed` | `run` | `run` could not produce a bundle, for example no evidence source or no input directory that exists. Exits `3`. | `reason` |
@@ -86,9 +87,9 @@ is `null` without `--epss-feed`.
 
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
-| `exception_validated` | `exceptions validate` | One line per valid file | `path`, `exception`, `in_force`, `scope_evaluated` |
+| `exception_validated` | `exceptions validate` | One line per valid file | `path`, `exception`, `in_force`, `scope_evaluated`, `warnings` (as in `waiver_warning`, for the scope and the window) |
 | `exception_invalid` | `exceptions validate`, `exceptions list` | A file could not be parsed or failed validation. The command exits `3`. | `reason`, `path` |
-| `exception_listed` | `exceptions list` | One line per valid exception | `path`, `exception`, `in_force`, `scope_evaluated` |
+| `exception_listed` | `exceptions list` | One line per valid exception | `path`, `exception`, `in_force`, `scope_evaluated`, `warnings` |
 | `exception_duplicate` | `exceptions list` | An exception id is defined in more than one file. Exits `3`. | `reason`, `path` |
 | `exceptions_summary` | `exceptions list` | Totals for the directory | `active`, `not_in_force`, `unparseable`, `duplicate_ids`, `scope_evaluated` |
 | `exceptions_failed` | `exceptions list` | The path is not a directory. Exits `3`. | `reason` |
