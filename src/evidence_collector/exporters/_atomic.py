@@ -38,9 +38,10 @@ import errno
 import logging
 import os
 import socket
+import stat
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,6 +55,8 @@ __all__ = ["ensure_directory", "write_all_or_nothing", "write_atomic"]
 # being unlinked (delete-pending) as ERROR_ACCESS_DENIED, i.e. PermissionError,
 # not EEXIST. A test patches this flag; `os.name` itself is not safe to patch.
 _WINDOWS = os.name == "nt"
+# The most characters Windows accepts in a full path when long paths are off.
+_WINDOWS_PATH_LIMIT = 259
 _LOCK_RETRIES = 5
 _LOCK_RETRY_SECONDS = 0.05
 
@@ -122,6 +125,59 @@ def ensure_directory(directory: Path) -> None:
         raise NotADirectoryError(
             errno.ENOTDIR,
             f"{blocker} is a file, not a folder. Pass a folder as the output directory",
+        ) from exc
+
+
+def _is_same_entry(first: Path, second: Path) -> bool:
+    """Whether two paths lead to one file through one name in one folder.
+
+    A hard link in another folder leads to the same file, and replacing it
+    leaves the file as it was.
+    """
+    return (
+        first.name.casefold() == second.name.casefold()
+        and first.exists()
+        and second.exists()
+        and first.samefile(second)
+        and first.parent.samefile(second.parent)
+    )
+
+
+def _refuse_inputs(targets: Iterable[Path], inputs: Sequence[Path]) -> None:
+    """Refuse a target that is one of ``inputs``, the files the command read.
+
+    The output is derived from them. Replacing one destroyed the evidence, or
+    the bundle, that the output describes, and the command still exited 0.
+    """
+    read = [*inputs, *(path.resolve() for path in inputs if path.is_symlink())]
+    for target in targets:
+        if any(_is_same_entry(target, path) for path in read):
+            raise FileExistsError(
+                errno.EEXIST,
+                f"{target} is a file this command read, and the output would replace it. "
+                "Pass another output path",
+            )
+
+
+@contextmanager
+def _long_paths_explained() -> Iterator[None]:
+    """Say that a path is too long where Windows says that it does not exist.
+
+    The lock and the temporary file have longer names than the output, so an
+    output within the limit can still fail.
+    """
+    try:
+        yield
+    except FileNotFoundError as exc:
+        length = len(os.path.abspath(str(exc.filename or "")))
+        if not _WINDOWS or length <= _WINDOWS_PATH_LIMIT:
+            raise
+        raise OSError(
+            errno.ENAMETOOLONG,
+            f"The output path is too long for Windows: a file next to it has {length} "
+            f"characters, and the limit is {_WINDOWS_PATH_LIMIT}. Use a shorter output path or "
+            "turn on long paths in Windows",
+            exc.filename,
         ) from exc
 
 
@@ -204,7 +260,15 @@ def _unlink_quietly(path: Path) -> None:
     release's full bundle sitting beside the current one.
     """
     try:
-        path.unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+        except PermissionError:
+            if not _WINDOWS:
+                raise
+            # A backup keeps the read-only attribute of the output it was, and
+            # Windows does not delete a read-only file.
+            path.chmod(stat.S_IWRITE)
+            path.unlink(missing_ok=True)
     except OSError as exc:  # pragma: no cover - depends on filesystem state
         logger.warning(
             "Could not remove the temporary file %s (%s). It holds a copy of a "
@@ -234,9 +298,13 @@ def _stage(target: Path, content: str) -> Path:
     return temp
 
 
-def write_atomic(target: Path, content: str) -> Path:
-    """Replace `target` with `content`, or leave it entirely untouched."""
-    with _output_locks([target]):
+def write_atomic(target: Path, content: str, *, inputs: Sequence[Path] = ()) -> Path:
+    """Replace `target` with `content`, or leave it entirely untouched.
+
+    `inputs` are the files `content` was made from; `target` may not be one.
+    """
+    _refuse_inputs([target], inputs)
+    with _long_paths_explained(), _output_locks([target]):
         return _write_atomic_unlocked(target, content)
 
 
@@ -260,8 +328,10 @@ def _write_atomic_unlocked(target: Path, content: str) -> Path:
     return target
 
 
-def write_all_or_nothing(payloads: dict[Path, str]) -> list[Path]:
+def write_all_or_nothing(payloads: dict[Path, str], *, inputs: Sequence[Path] = ()) -> list[Path]:
     """Write every payload, or leave every existing file exactly as it was.
+
+    `inputs` are the files the payloads were made from; no target may be one.
 
     Three phases, so there is no point at which some targets hold new content
     and others hold old:
@@ -287,7 +357,8 @@ def write_all_or_nothing(payloads: dict[Path, str]) -> list[Path]:
     three files disagree about which release they describe, with nothing in
     them saying so.
     """
-    with _output_locks(list(payloads)):
+    _refuse_inputs(payloads, inputs)
+    with _long_paths_explained(), _output_locks(list(payloads)):
         return _write_set_unlocked(payloads)
 
 

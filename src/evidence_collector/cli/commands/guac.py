@@ -18,6 +18,7 @@ import typer
 from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.exporters._atomic import write_atomic
 from evidence_collector.exporters.guac import build_guac_collection
 
@@ -54,7 +55,8 @@ def register(app: typer.Typer) -> None:
         bundle = load_bundle_or_exit(bundle_path, event="guac_failed")
 
         document = build_guac_collection(bundle)
-        write_atomic(output, json.dumps(document, indent=2, sort_keys=False))
+        text = json.dumps(document, indent=2, sort_keys=False)
+        write_atomic(output, text, inputs=[bundle_path])
 
         if is_json_logs():
             emit_event(
@@ -66,5 +68,5 @@ def register(app: typer.Typer) -> None:
         else:
             console.print(
                 f"[output]GUAC collection[/output] · {len(document.get('documents', []))} "
-                f"document(s) → {output}"
+                f"document(s) → {escape(str(output))}"
             )

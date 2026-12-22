@@ -10,15 +10,17 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from rich.markup import escape
 from rich.table import Table
 
 from evidence_collector.application.orchestrator import BundleBuildResult
 from evidence_collector.application.strict_inputs import UnusedInputs
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._terminal import chosen_catalog
+from evidence_collector.cli._text import escape
 from evidence_collector.collectors.local import LocalCollectionError
-from evidence_collector.domain.models import CollectionError, NormalizedEvidence
+from evidence_collector.controls.waivers import release_warnings
+from evidence_collector.domain.models import CollectionError, EvidenceBundle, NormalizedEvidence
 from evidence_collector.domain.text import fit
 from evidence_collector.paths import relative_to_root
 
@@ -27,6 +29,7 @@ def render_summary(result: BundleBuildResult) -> None:
     """Render the release-readiness summary as a Rich table or NDJSON event."""
     summary = result.bundle.summary
     risk = summary.risk_assessment
+    catalog = result.bundle.catalog
 
     if is_json_logs():
         emit_event(
@@ -44,6 +47,8 @@ def render_summary(result: BundleBuildResult) -> None:
             collection_error_count=len(result.bundle.collection_errors),
             missing_critical_evidence=list(summary.missing_critical_evidence),
             risk_rationale=risk.rationale if risk else None,
+            catalog=catalog.name if catalog else None,
+            catalog_origin=catalog.origin if catalog else None,
             bundle_json=str(result.json_path) if result.json_path else None,
             report_md=str(result.markdown_path) if result.markdown_path else None,
             summary_html=str(result.html_path) if result.html_path else None,
@@ -68,6 +73,9 @@ def render_summary(result: BundleBuildResult) -> None:
         "Evidence count",
         str(len(result.bundle.evidence)),
     )
+    chosen = chosen_catalog(result.bundle)
+    if chosen:
+        table.add_row("Catalog", chosen)
     if summary.missing_critical_evidence:
         table.add_row(
             "Missing critical/high",
@@ -85,11 +93,11 @@ def render_summary(result: BundleBuildResult) -> None:
         )
     console.print(table)
     if result.json_path:
-        console.print(f"[output]bundle.json[/output]  → {result.json_path}")
+        console.print(f"[output]bundle.json[/output]  → {escape(str(result.json_path))}")
     if result.markdown_path:
-        console.print(f"[output]report.md[/output]    → {result.markdown_path}")
+        console.print(f"[output]report.md[/output]    → {escape(str(result.markdown_path))}")
     if result.html_path:
-        console.print(f"[output]summary.html[/output] → {result.html_path}")
+        console.print(f"[output]summary.html[/output] → {escape(str(result.html_path))}")
 
 
 def render_unused_inputs(inputs: UnusedInputs) -> None:
@@ -113,7 +121,32 @@ def _render_collection_errors(errors: Sequence[CollectionError | LocalCollection
         console.print(f"  - {escape(str(error.path))}: {escape(error.reason)}", soft_wrap=True)
 
 
-_IGNORED_SHOWN = 10
+_LISTED = 10
+
+
+def _print_items(items: list[str]) -> None:
+    for item in items[:_LISTED]:
+        console.print(f"  - {escape(item)}", soft_wrap=True)
+    if len(items) > _LISTED:
+        console.print(f"  ... and {len(items) - _LISTED} more", soft_wrap=True)
+
+
+def render_waiver_warnings(bundle: EvidenceBundle) -> None:
+    """Say which waivers cover more than this release, or name no control of the catalog."""
+    found = release_warnings(bundle)
+    if not found:
+        return
+    if is_json_logs():
+        for exc, warnings in found:
+            emit_event(
+                "waiver_warning",
+                exception_id=exc.exception_id,
+                control_id=exc.control_id,
+                warnings=warnings,
+            )
+        return
+    console.print("[status.warn]Waivers to check:[/status.warn]")
+    _print_items([f"{e.exception_id} ({e.control_id}): {', '.join(w)}" for e, w in found])
 
 
 def _render_ignored_files(paths: Sequence[Path]) -> None:
@@ -134,10 +167,7 @@ def _render_ignored_files(paths: Sequence[Path]) -> None:
         f"[status.warn]{count} {noun} matched no parser and {verb} not collected:[/status.warn]",
         soft_wrap=True,
     )
-    for path in paths[:_IGNORED_SHOWN]:
-        console.print(f"  - {escape(str(path))}", soft_wrap=True)
-    if count > _IGNORED_SHOWN:
-        console.print(f"  ... and {count - _IGNORED_SHOWN} more", soft_wrap=True)
+    _print_items([str(path) for path in paths])
 
 
 def _render_other_commits(records: Sequence[NormalizedEvidence]) -> None:

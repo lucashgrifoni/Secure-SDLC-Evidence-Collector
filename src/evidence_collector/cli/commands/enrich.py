@@ -46,7 +46,6 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from rich.markup import escape
 
 from evidence_collector.application.orchestrator import rederive_risk_verdict
 from evidence_collector.application.profiles import refresh_cra_exploitation_signals
@@ -55,6 +54,7 @@ from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.domain.models import EvidenceBundle
 from evidence_collector.exporters._atomic import write_all_or_nothing, write_atomic
 from evidence_collector.exporters.html import bundle_to_html
@@ -201,6 +201,9 @@ def register(app: typer.Typer) -> None:
                 evidence_with_cves=report.evidence_with_cves,
                 distinct_cves=report.distinct_cves,
                 cves_in_kev=report.cves_in_kev,
+                cves_without_epss=(
+                    None if report.cves_without_epss is None else len(report.cves_without_epss)
+                ),
                 epss_feed_date=report.epss_feed_date,
                 kev_feed_date=report.kev_feed_date,
                 risk_mode=assessment.mode if assessment else "off",
@@ -217,13 +220,16 @@ def register(app: typer.Typer) -> None:
                 f"feeds: epss={escape(report.epss_feed_date or 'absent')} "
                 f"kev={escape(report.kev_feed_date or 'absent')}"
             )
+            if report.cves_without_epss:
+                line = _unscored_line(report.cves_without_epss, report.distinct_cves)
+                console.print(f"[status.warn]{escape(line)}[/status.warn]", soft_wrap=True)
             if assessment is not None:
                 console.print(
                     f"risk mode {assessment.mode}: "
                     f"release_status={enriched.summary.release_status.value}"
                 )
             for name in regenerated:
-                console.print(f"{name} regenerated → {destination.parent / name}")
+                console.print(f"{name} regenerated → {escape(str(destination.parent / name))}")
             if left_alone:
                 report_error(
                     f"enrich: {', '.join(left_alone)} in {destination.parent} left alone: "
@@ -232,7 +238,13 @@ def register(app: typer.Typer) -> None:
                     "the enriched bundle.",
                     event="enrich_reports_left_alone",
                 )
-            console.print(f"bundle.json → {destination}")
+            console.print(f"bundle.json → {escape(str(destination))}")
+
+
+def _unscored_line(cves: list[str], total: int) -> str:
+    shown = 5
+    more = f" and {len(cves) - shown} more" if len(cves) > shown else ""
+    return f"No EPSS score for {len(cves)} of {total} CVEs: {', '.join(cves[:shown])}{more}"
 
 
 _REPORT_RENDERERS = {"report.md": bundle_to_markdown, "summary.html": bundle_to_html}

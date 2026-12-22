@@ -356,9 +356,13 @@ def evaluate_control(
             )
             # Named once: the closing sentence lists only the other records.
             unsatisfying = [e for e in unsatisfying if e not in present_rec]
+        basis = (
+            "required evidence is present, but"
+            if control.required_evidence_types
+            else "it requires no evidence, and"
+        )
         rationale = (
-            f"Control {control.control_id} is partially satisfied: required "
-            f"evidence is present, but {'; '.join(lacking)}."
+            f"Control {control.control_id} is partially satisfied: {basis} {'; '.join(lacking)}."
         )
     else:
         status = ControlEvaluationStatus.MET
@@ -386,6 +390,7 @@ def evaluate_control(
         # reintroduce a run that exits 3 with nothing written.
         rationale=fit(rationale, _RATIONALE_LIMIT),
         exception_refs=exception_refs,
+        evaluated_at=now,
     )
     return evaluation, gaps
 
@@ -447,6 +452,9 @@ def evaluate_controls(
     """
     app_id = application.name if isinstance(application, Application) else (application or "")
     release_id = release.release_id if isinstance(release, ReleaseContext) else (release or "")
+    # Read once: a waiver that expires during the run holds for every control
+    # or for none.
+    now = now or datetime.now(tz=UTC)
     evaluations: list[ControlEvaluation] = []
     gaps: list[Gap] = []
     for control in controls:

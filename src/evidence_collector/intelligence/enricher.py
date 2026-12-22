@@ -13,6 +13,7 @@ files via the ``--epss-feed`` and ``--kev-feed`` CLI flags.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -26,6 +27,9 @@ from evidence_collector.intelligence.epss import EpssFeed
 from evidence_collector.intelligence.kev import KevFeed
 
 DEFAULT_TOP_RISK_LIMIT = 5
+
+# `cve_ids` holds what the scanner wrote, so it can be any text.
+_CVE_ID = re.compile(r"CVE-[0-9]{4}-[0-9]{4,}")
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,8 @@ class EnrichmentReport:
     cves_in_kev: int
     epss_feed_date: str | None
     kev_feed_date: str | None
+    # The CVEs the EPSS feed has no record of; None when no feed was supplied.
+    cves_without_epss: list[str] | None = None
 
 
 def enrich_evidence(
@@ -190,26 +196,23 @@ def enrich_bundle(
     ]
     enriched_bundle = bundle.model_copy(update={"evidence": enriched_evidence})
 
-    distinct: set[str] = set()
-    with_cves = 0
-    in_kev = 0
-    for evidence in enriched_evidence:
-        if not evidence.cve_ids:
-            continue
-        with_cves += 1
-        for cid in evidence.cve_ids:
-            distinct.add(cid.upper())
-        if evidence.vulnerability_intelligence is not None:
-            in_kev += evidence.vulnerability_intelligence.cves_in_kev_count
+    # A CVE that several scanners report counts once.
+    ids = {cid.upper() for e in enriched_evidence for cid in e.cve_ids}
+    cves = {cid for cid in ids if _CVE_ID.fullmatch(cid)}
+    intelligence = [
+        e.vulnerability_intelligence for e in enriched_evidence if e.vulnerability_intelligence
+    ]
+    kev_listed = {cid for intel in intelligence for cid in intel.kev_cve_ids}
+    # A bundle enriched before `kev_cve_ids` existed says how many, not which.
+    at_least = max((intel.cves_in_kev_count for intel in intelligence), default=0)
 
     report = EnrichmentReport(
-        evidence_enriched=sum(
-            1 for e in enriched_evidence if e.vulnerability_intelligence is not None
-        ),
-        evidence_with_cves=with_cves,
-        distinct_cves=len(distinct),
-        cves_in_kev=in_kev,
+        evidence_enriched=len(intelligence),
+        evidence_with_cves=sum(1 for e in enriched_evidence if e.cve_ids),
+        distinct_cves=len(cves),
+        cves_in_kev=max(len(kev_listed), at_least),
         epss_feed_date=epss.feed_date if epss else None,
         kev_feed_date=kev.feed_date if kev else None,
+        cves_without_epss=sorted(cid for cid in cves if epss.get(cid) is None) if epss else None,
     )
     return enriched_bundle, report

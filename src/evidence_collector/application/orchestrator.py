@@ -81,7 +81,7 @@ def _slug(value: str, limit: int) -> str:
     return slug[:limit].rstrip("-") or "unnamed"
 
 
-def _default_bundle_id(application: Application, release: ReleaseContext) -> str:
+def _default_bundle_id(application: Application, release: ReleaseContext, now: datetime) -> str:
     """Build the bundle id from the release context.
 
     Both `--application` and `--release-id` are free-form scalars: the models
@@ -92,7 +92,7 @@ def _default_bundle_id(application: Application, release: ReleaseContext) -> str
     The report escapes it now as well; an id is the wrong place to carry
     arbitrary text either way, so it is reduced to a slug at the source.
     """
-    today = datetime.now(tz=UTC).strftime("%Y%m%d")
+    today = now.strftime("%Y%m%d")
     application_slug = _slug(application.name, _APPLICATION_SLUG_MAX)
     release_slug = _slug(release.release_id, _RELEASE_SLUG_MAX)
     return f"bundle-{today}-{application_slug}-{release_slug}-{uuid.uuid4().hex[:8]}"
@@ -199,6 +199,9 @@ def build_bundle(
     collection_errors: list[CollectionError] | None = None,
 ) -> tuple[EvidenceBundle, list[ControlDefinition]]:
     """Build an EvidenceBundle from an already-normalized evidence set."""
+    # The instant the waivers are judged at and the one the bundle carries, so
+    # that a report never calls a waiver expired that the verdict relied on.
+    now = datetime.now(tz=UTC)
     controls, catalog_ref = catalog_with_provenance(catalog_path)
     exception_list = exceptions or []
     evaluations, gaps = evaluate_controls(
@@ -207,6 +210,7 @@ def build_bundle(
         exceptions=exception_list,
         application=application,
         release=release,
+        now=now,
     )
     summary = build_summary(controls, evaluations, gaps)
     summary = apply_risk_mode(summary, evidence, mode=risk_mode, thresholds=risk_thresholds)
@@ -218,7 +222,8 @@ def build_bundle(
         summary = _degrade_for_anchor_drift(summary)
 
     bundle = EvidenceBundle(
-        bundle_id=_default_bundle_id(application, release),
+        bundle_id=_default_bundle_id(application, release, now),
+        generated_at=now,
         application=application,
         release=release,
         catalog=catalog_ref,
@@ -296,7 +301,7 @@ def run_pipeline(
         raise UnusedInputsError(unused)
 
     ensure_directory(output_dir)
-    reports = export_report_set(bundle, output_dir)
+    reports = export_report_set(bundle, output_dir, inputs=report.sources)
 
     return BundleBuildResult(
         bundle=bundle,

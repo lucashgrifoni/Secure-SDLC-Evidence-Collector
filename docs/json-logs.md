@@ -1,7 +1,8 @@
 # JSON logs event reference
 
-`--json-logs`, or `SDLC_JSON_LOGS=1`, turns stdout into NDJSON: one JSON object
-per line, each with an `event` field. This page lists every event the CLI
+`sdlc-evidence --json-logs <command>`, or `SDLC_JSON_LOGS=1` in the
+environment, turns stdout into NDJSON: one JSON object per line, each with an
+`event` field. This page lists every event the CLI
 emits, the command that emits it and its payload keys. A unit test reads this
 table and fails when the code emits an event that is missing here, or when the
 table lists an event the code no longer emits.
@@ -13,7 +14,9 @@ path of every collection error, the file a command wrote. Changes to event
 names or keys are recorded in [upgrading](upgrading.md).
 
 Keys are sorted alphabetically in each line. A key listed below may be absent
-or `null` where the text says so.
+or `null` where the text says so. Control characters, and the first character of
+what a CI runner would execute inside a line (`##[error]`, `##vso[...]`), are
+written as `\uXXXX`, so a JSON parser gives back the text as it was.
 
 ## Every command
 
@@ -27,11 +30,12 @@ or `null` where the text says so.
 
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
-| `bundle_built` | `run`, `evaluate`, `bundle` | The bundle was written. This is the gate result. | `bundle_id`, `release_status`, `coverage`, `confidence`, `controls_met`, `controls_partial`, `controls_missing`, `controls_waived`, `controls_not_applicable`, `evidence_count`, `collection_error_count`, `missing_critical_evidence`, `risk_rationale`, `bundle_json`, `report_md`, `summary_html` |
+| `bundle_built` | `run`, `evaluate`, `bundle` | The bundle was written. This is the gate result. | `bundle_id`, `release_status`, `coverage`, `confidence`, `controls_met`, `controls_partial`, `controls_missing`, `controls_waived`, `controls_not_applicable`, `evidence_count`, `collection_error_count`, `missing_critical_evidence`, `risk_rationale`, `catalog` (file name), `catalog_origin` (`builtin` or `custom`), `bundle_json`, `report_md`, `summary_html` |
 | `collection_error` | `run`, `evaluate`, `bundle`, `collect` | One line per entry in the bundle's `collection_errors` (or, for `collect`, in the evidence file): a missing directory, an unreadable or refused file, a part of a file that gave no evidence | `path`, `reason` |
 | `artifact_ignored` | `run`, `collect`, `evaluate` | A file in an input directory matched no parser. `evaluate` repeats the ones `collect` found. In `--attestations-dir` and `--exceptions-dir` that is any file but a README that is not `.yaml`, `.yml` or `.json` | `path` |
 | `evidence_commit_mismatch` | `run`, `collect`, `evaluate` | A file says it was made for another commit. One line per file | `path`, `declared_commits`, `release_commit` |
 | `absolute_path_recorded` | `run`, `collect`, `evaluate` | The output records full local paths because `--artifact-root` was not given | `count`, `example` |
+| `waiver_warning` | `run`, `evaluate` | A waiver to check. It waived a control of this release and covers every application and release or lasts more than 92 days, or it is in force for this release and names a control the catalog does not have. The verdict does not change. | `exception_id`, `control_id`, `warnings` (one text for each reason) |
 | `artifact_root_mismatch` | `run`, `collect`, `evaluate` | `--artifact-root` does not exist or does not contain an input directory, so absolute paths stay in the output | `artifact_root`, `root_exists`, `outside` |
 | `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output` |
 | `no_evidence_source` | `collect` | `collect` was given no input directory, so the evidence file is empty. Exits `0` | `reason` |
@@ -49,7 +53,7 @@ example `FileNotFoundError` or `JSONDecodeError`.
 
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
-| `vex_emitted` | `vex` | The OpenVEX document was written | `bundle`, `output`, `statements`, `consumed`, `skipped`, `policy` |
+| `vex_emitted` | `vex` | The OpenVEX document was written | `bundle`, `output`, `statements`, `consumed`, `applied`, `skipped`, `rejected`, `policy` |
 | `vex_failed` | `vex` | Exits `3`. Load failure, or a `--consume` source disagrees with the bundle under `--policy fail` (no file is written). | `bundle`, `reason`; `error_type` for a load failure; `policy` for a merge conflict |
 | `statement_emitted` | `statement` | The in-toto Statement was written | `bundle`, `statement`, `envelope`, `predicate_type`, `predicate_type_name` |
 | `statement_failed` | `statement` | Unknown `--predicate-type`, or load failure. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
@@ -59,10 +63,18 @@ example `FileNotFoundError` or `JSONDecodeError`.
 | `guac_failed` | `guac` | Load failure. Exits `3`. | `bundle`, `error_type`, `reason` |
 | `oscal_emitted` | `oscal` | The OSCAL document was produced | `kind`; `document` when printed to stdout, `output` when written with `--output` |
 | `oscal_failed` | `oscal` | `--kind assessment-results` without `--bundle`, load failure, or control ids that collide once rendered as OSCAL. Exits `3`. | `reason`; `bundle` and `error_type` for a load failure |
-| `enrich_completed` | `enrich` | The bundle was enriched | `bundle`, `evidence_enriched`, `evidence_with_cves`, `distinct_cves`, `cves_in_kev`, `epss_feed_date`, `kev_feed_date`, `risk_mode`, `release_status`, `reports_regenerated`, `reports_left_alone` |
+| `enrich_completed` | `enrich` | The bundle was enriched | `bundle`, `evidence_enriched`, `evidence_with_cves`, `distinct_cves`, `cves_in_kev`, `cves_without_epss`, `epss_feed_date`, `kev_feed_date`, `risk_mode`, `release_status`, `reports_regenerated`, `reports_left_alone` |
 | `enrich_skipped` | `enrich` | Neither `--epss-feed` nor `--kev-feed` was given; the bundle is left unchanged | `reason`, `bundle` |
 | `enrich_reports_left_alone` | `enrich` | `report.md` or `summary.html` in the output directory belong to the input bundle and were not regenerated; write `--output` to another directory to get new ones | `reason` |
 | `enrich_failed` | `enrich` | Load failure, an unknown recorded risk mode, or a feed that could not be used. Exits `3`. | `reason`; `bundle` and `error_type` for a load failure; `bundle` for the risk mode; `feed` and `feed_kind` for a feed |
+
+In `vex_emitted`, `consumed` counts the consumed statements about this release
+and `applied` those of them that are in the document. `skipped` counts the
+statements about other products, and `rejected` those that cannot be used.
+
+In `enrich_completed`, `distinct_cves`, `cves_in_kev` and `cves_without_epss`
+count each CVE once, however many evidence records have it. `cves_without_epss`
+is `null` without `--epss-feed`.
 
 ## Inspection and comparison
 
@@ -82,9 +94,9 @@ example `FileNotFoundError` or `JSONDecodeError`.
 
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
-| `exception_validated` | `exceptions validate` | One line per valid file | `path`, `exception`, `in_force`, `scope_evaluated` |
+| `exception_validated` | `exceptions validate` | One line per valid file | `path`, `exception`, `in_force`, `scope_evaluated`, `warnings` (as in `waiver_warning`, for the scope and the window) |
 | `exception_invalid` | `exceptions validate`, `exceptions list` | A file could not be parsed or failed validation. The command exits `3`. | `reason`, `path` |
-| `exception_listed` | `exceptions list` | One line per valid exception | `path`, `exception`, `in_force`, `scope_evaluated` |
+| `exception_listed` | `exceptions list` | One line per valid exception | `path`, `exception`, `in_force`, `scope_evaluated`, `warnings` |
 | `exception_duplicate` | `exceptions list` | An exception id is defined in more than one file. Exits `3`. | `reason`, `path` |
 | `exceptions_summary` | `exceptions list` | Totals for the directory | `active`, `not_in_force`, `unparseable`, `duplicate_ids`, `scope_evaluated` |
 | `exceptions_failed` | `exceptions list` | The path is not a directory. Exits `3`. | `reason` |

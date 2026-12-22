@@ -73,6 +73,7 @@ itself.
 | Threat                            | Mitigation                                                                                                                |
 |-----------------------------------|---------------------------------------------------------------------------------------------------------------------------|
 | **DoS via huge file** (zip-bomb-style SARIF/SBOM/JUnit) | 25 MB cap per artifact (`MAX_INPUT_BYTES` in `_common.py`); enforced before parsing.                                      |
+| **DoS via decompression** (a small `.csv.gz` that expands to gigabytes) | An EPSS feed is read up to 50 MB of decompressed content and refused past it (`read_feed` in `intelligence/_feeds.py`). A CISA KEV feed and a control catalog stop at 25 MB. No other input is decompressed. |
 | **XML external entity / billion laughs** | All XML parsing goes through `defusedxml.ElementTree`. The stdlib `ElementTree` is imported only for typing.              |
 | **Malicious YAML deserialization** | `SafeLoader` exclusively (via `safe_load_yaml` in `_common.py`); never the full or unsafe loaders.                                                      |
 | **YAML alias expansion / billion laughs** | Every YAML read (attestations, waivers, `--catalog`) goes through `safe_load_yaml`, which refuses a document whose aliases would grow it by more than `MAX_YAML_ALIAS_EXPANSION` (1,000,000 nodes plus scalar characters) and any recursive alias, as a parse error. The on-disk cap alone cannot see this: a 421-byte file expanded to a 34.6 MB bundle. |
@@ -123,8 +124,8 @@ observe metadata (which repos we're reading). We accept this.
 
 | Threat                                | Mitigation                                                                                                                  |
 |---------------------------------------|-----------------------------------------------------------------------------------------------------------------------------|
-| **Catalog override that disables critical controls** | `--catalog` fully replaces the default catalog by design (ADR-0005); the operator explicitly opted in. The bundle records the catalog source so an auditor can review it. |
-| **Waiver abuse** (perpetual exception) | Exceptions are time-bound (`expires_at`) and validated; expired waivers do not apply. Justifications under 10 chars are rejected at the Pydantic layer to discourage rubber-stamp text. |
+| **Catalog override that disables critical controls** | `--catalog` fully replaces the default catalog by design (ADR-0005); the operator explicitly opted in. The bundle records the origin, name and digest of the catalog, and the console names a catalog that is not the default. |
+| **Waiver abuse** (perpetual exception) | Exceptions have an end (`expires_at`) and expired waivers do not apply. Justifications under 10 chars are rejected at the Pydantic layer to discourage rubber-stamp text. Residual: nothing limits the window, and a waiver with no `scope` covers every application and release. The console, the events and the reports point out a waiver that has no scope or lasts more than 92 days, and the release manager decides. |
 | **Score manipulation via duplicate evidence** | Evidence is normalized and deduplicated by SHA-256; duplicate paths producing the same hash count once.                     |
 
 ### 2.4 Outputs and signing
@@ -136,6 +137,7 @@ observe metadata (which repos we're reading). We accept this.
 | **Wheel/sdist tampering**             | Same cosign keyless flow; SLSA Build Level 3 in-toto provenance produced by `slsa-github-generator`.                        |
 | **Container image tampering**         | Image is signed with `cosign sign` keyless; SBOM is attached as a `cosign attest` predicate (CycloneDX type).               |
 | **Schema drift between collector and consumer** | `sdlc-evidence schema` exports the Pydantic-derived JSON Schema; CI re-validates the sample bundle against it on every run. |
+| **Escape sequences and CI commands in evidence text** | A waiver, a scanner report or a file name can hold a terminal escape sequence, or text such as `::error::` or `##vso[...]` that a CI runner executes. The console, the log lines and the JSON events spell out control characters and the first character of such a command (`cli/_text.py`). `bundle.json` keeps the original text. |
 
 ### 2.5 Tier 4 surfaces — FastAPI, plugins, OSCAL
 
@@ -177,9 +179,9 @@ Residual risk: an operator who runs the FastAPI surface bound to `0.0.0.0` on a 
    we do not enforce it inside the collector.
 4. **Catalog substitution attack.** An attacker with write access to
    the repo can change the override YAML to weaken controls. The
-   bundle records the catalog source path so post-hoc detection is
-   possible, but pre-hoc enforcement (e.g. signed catalogs) is not
-   in 1.x.
+   bundle records the origin, name and digest of the catalog, so it can
+   be detected afterwards, but nothing prevents it beforehand (signed
+   catalogs, for example).
 
 These are tracked in [`docs/MATURITY_ROADMAP.md`](./docs/MATURITY_ROADMAP.md)
 under the appropriate tier and revisited at each major version.

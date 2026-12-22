@@ -10,7 +10,7 @@ import typer
 from evidence_collector.application.orchestrator import BundleBuildResult, run_pipeline
 from evidence_collector.application.profiles import ReleaseProfile, load_cra_context
 from evidence_collector.application.strict_inputs import UnusedInputsError
-from evidence_collector.cli._builders import build_application, build_release
+from evidence_collector.cli._builders import CommitShaOption, build_application, build_release
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import (
     EXIT_INPUT_ERROR,
@@ -20,6 +20,7 @@ from evidence_collector.cli._exit_codes import (
 from evidence_collector.cli._render import (
     render_summary,
     render_unused_inputs,
+    render_waiver_warnings,
     warn_absolute_paths,
     warn_outside_artifact_root,
 )
@@ -45,7 +46,7 @@ def register(app: typer.Typer) -> None:
         application: Annotated[str, typer.Option(help="Application name")],
         repository: Annotated[str, typer.Option(help="Repository reference, e.g. owner/repo")],
         release_id: Annotated[str, typer.Option("--release-id", help="Release identifier")],
-        commit_sha: Annotated[str, typer.Option("--commit-sha", help="Commit SHA for the release")],
+        commit_sha: CommitShaOption,
         output_dir: Annotated[
             Path,
             typer.Option("--output-dir", help="Directory where bundle outputs are written"),
@@ -303,3 +304,4 @@ def register(app: typer.Typer) -> None:
 def _render_warnings(result: BundleBuildResult, artifact_root: Path | None) -> None:
     render_unused_inputs(result.unused_inputs)
     warn_absolute_paths(result.bundle.evidence, result.bundle.collection_errors, artifact_root)
+    render_waiver_warnings(result.bundle)

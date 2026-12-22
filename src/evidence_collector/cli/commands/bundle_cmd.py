@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from evidence_collector.cli._builders import CommitShaOption
 from evidence_collector.cli.commands.evaluate import evaluate
 
 
@@ -21,7 +22,7 @@ def register(app: typer.Typer) -> None:
         application: Annotated[str, typer.Option(help="Application name")],
         repository: Annotated[str, typer.Option(help="Repository reference, e.g. owner/repo")],
         release_id: Annotated[str, typer.Option("--release-id", help="Release identifier")],
-        commit_sha: Annotated[str, typer.Option("--commit-sha", help="Commit SHA for the release")],
+        commit_sha: CommitShaOption,
         output_dir: Annotated[
             Path, typer.Option("--output-dir", help="Directory where bundle outputs are written")
         ] = Path("output"),

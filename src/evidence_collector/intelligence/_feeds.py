@@ -1,4 +1,4 @@
-"""What "malformed feed" means to the intelligence loaders.
+"""How the intelligence loaders read a feed, and what "malformed feed" means to them.
 
 Both :func:`~evidence_collector.intelligence.epss.load_epss_feed` and
 :func:`~evidence_collector.intelligence.kev.load_kev_feed` document the same
@@ -16,12 +16,13 @@ contract they implement:
 * ``OSError`` — unreadable file; also covers :class:`gzip.BadGzipFile`.
 * ``EOFError`` — gzip stream cut off before its end-of-stream marker, which is
   what a truncated download actually looks like. Not an ``OSError``.
-* ``ValueError`` — the widest of the five, and deliberately so: it covers
+* ``ValueError`` — the widest of them, and deliberately so: it covers
   :class:`json.JSONDecodeError`, :class:`UnicodeDecodeError` from a
-  mis-encoded byte, and CPython's 4300-digit cap on converting a numeric
-  literal to ``int``.
+  mis-encoded byte, CPython's 4300-digit cap on converting a numeric
+  literal to ``int``, and a feed past the limit of :func:`read_feed`.
 * ``RecursionError`` — JSON nested past the interpreter's stack limit.
 * ``csv.Error`` — a CSV field over the 128 KiB module limit.
+* ``MemoryError`` — a document within the size limit that the runner cannot hold.
 
 Catching ``ValueError`` around a whole parse body can also swallow a genuine
 bug in our own parsing code. That is the accepted cost: the alternative is
@@ -33,6 +34,8 @@ before degrading, so a swallowed defect leaves a trace rather than vanishing.
 from __future__ import annotations
 
 import csv
+import gzip
+from pathlib import Path
 
 MALFORMED_FEED: tuple[type[BaseException], ...] = (
     OSError,
@@ -40,4 +43,19 @@ MALFORMED_FEED: tuple[type[BaseException], ...] = (
     ValueError,
     RecursionError,
     csv.Error,
+    MemoryError,
 )
+
+
+def read_feed(path: Path, limit_mb: int) -> bytes:
+    """The content of a feed, decompressed when the file name ends in ``.gz``.
+
+    The limit is on what comes out: gzip can shrink a file a thousand times, so
+    the size on disk says nothing about the memory a feed needs.
+    """
+    limit = limit_mb * 1024 * 1024
+    with gzip.open(path, "rb") if path.suffix == ".gz" else path.open("rb") as stream:
+        content = stream.read(limit + 1)
+    if len(content) > limit:
+        raise ValueError(f"it holds more than {limit_mb} MB")
+    return content

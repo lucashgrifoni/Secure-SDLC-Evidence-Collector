@@ -332,16 +332,10 @@ def safe_load_yaml(stream: str | bytes | IO[str] | IO[bytes]) -> Any:
     return yaml.load(stream, Loader=_AliasBoundedSafeLoader)  # noqa: S506 - SafeLoader subclass
 
 
-def _yaml_mapping(content: bytes, path: Path) -> dict[str, Any]:
-    if len(content) > LARGE_YAML_BYTES:
-        logger.warning(
-            "%s is %.1f MB. YAML of this size can take more than 10 seconds per megabyte to "
-            "read, and an attestation's metadata is copied into the bundle",
-            path.name,
-            len(content) / (1024 * 1024),
-        )
+def parse_yaml(content: bytes, path: Path) -> Any:
+    """``safe_load_yaml`` with every way it can fail raised as ``ParseError``."""
     try:
-        data = safe_load_yaml(_open_text(content, path))
+        return safe_load_yaml(_open_text(content, path))
     except yaml.YAMLError as exc:
         raise ParseError(f"Invalid YAML in {path}: {exc}") from exc
     except UnicodeDecodeError as exc:
@@ -354,6 +348,17 @@ def _yaml_mapping(content: bytes, path: Path) -> dict[str, Any]:
         # 4300-digit cap) raises a bare ValueError from the constructor rather
         # than a YAMLError. Same escape as in `parse_json`, same treatment.
         raise ParseError(f"Invalid YAML value in {path}: {exc}") from exc
+
+
+def _yaml_mapping(content: bytes, path: Path) -> dict[str, Any]:
+    if len(content) > LARGE_YAML_BYTES:
+        logger.warning(
+            "%s is %.1f MB. YAML of this size can take more than 10 seconds per megabyte to "
+            "read, and an attestation's metadata is copied into the bundle",
+            path.name,
+            len(content) / (1024 * 1024),
+        )
+    data = parse_yaml(content, path)
     if not isinstance(data, dict):
         raise ParseError(
             f"Expected top-level mapping in {path}, got {type(data).__name__ if data else 'empty'}"

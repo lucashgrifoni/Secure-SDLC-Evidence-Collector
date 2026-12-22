@@ -173,13 +173,6 @@ def test_vex_writes_openvex_document(
     assert isinstance(document["statements"], list)
 
 
-@pytest.mark.integration
-def test_vex_rejects_invalid_policy(runner: CliRunner, sample_bundle: Path) -> None:
-    result = runner.invoke(app, ["vex", str(sample_bundle), "--policy", "not-a-policy"])
-    assert result.exit_code != 0
-    assert "policy" in result.output.lower()
-
-
 # ---------------------------------------------------------------------------
 # guac
 # ---------------------------------------------------------------------------

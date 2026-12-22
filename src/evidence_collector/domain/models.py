@@ -492,7 +492,9 @@ class EvidenceException(_BaseModel):
     its required evidence being present.
 
     Exceptions must have an approver, a written justification, and an
-    expiration date. The engine refuses expired or unscoped exceptions.
+    expiration date. One that is outside its window, or scoped to another
+    application or release, does not apply. One with no scope applies to
+    every application and release until it expires.
     """
 
     exception_id: Annotated[str, Field(min_length=1, max_length=100)]

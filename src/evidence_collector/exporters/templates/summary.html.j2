@@ -958,7 +958,7 @@
 <ul class="exc">
   {% for exception in exceptions_in_force %}
   <li id="exc-{{ loop.index }}"><code>{{ exception.exception_id }}</code> for {{ control_link(exception.control_id) }}
-    <span class="sub free">approved by {{ exception.approver }} · expires {{ exception.expires_at.isoformat() }}{% if exception.reference %} · reference {{ exception.reference }}{% endif %}</span></li>
+    <span class="sub free">approved by {{ exception.approver }}{% for warning in coverage_warnings(exception) %} · {{ warning }}{% endfor %} · expires {{ exception.expires_at.isoformat() }}{% if exception.reference %} · reference {{ exception.reference }}{% endif %}</span></li>
   {% endfor %}
 </ul>
 </section>

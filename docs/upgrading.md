@@ -117,6 +117,54 @@ digests that `verify` and `statement` compute do not change.
   still accepted, and the last value is still the one used. It now logs a
   warning that names the key.
 
+### `vex`
+
+A published VEX document is a claim about a product, and some of these claims
+had no source. The `@id` of a document changes with its content.
+
+- `not_affected` no longer gets `vulnerable_code_not_in_execute_path` when nobody
+  said so. The statement has the justification of its source, or the text of the
+  source in `impact_statement`, or `The source gives no justification.` This
+  covers `--consume`, an analysis inside the SBOM and a waiver, whose text was
+  already in `impact_statement`.
+- The justification of a CSAF document is read from its `flags`. It was ignored,
+  and Red Hat's `vulnerable_code_not_present` became
+  `vulnerable_code_not_in_execute_path`.
+- A consumed `affected` statement has an `action_statement`, which OpenVEX
+  requires.
+- The notes of a CSAF statement have the threat its source gives for that
+  product. They had the first threat of the vulnerability, even when it was
+  about other products.
+- CSAF `recommended` is `fixed`. It was `affected`, and it names the versions
+  that have the fix. A version that is also in another list, such as
+  `known_affected`, keeps the status of that list.
+- An OpenVEX statement with the CVE id only in `aliases` is used, and so is a
+  CycloneDX one with the CVE id only in `references`. All the statements of
+  `govulncheck` were dropped.
+- `status_notes` has the name of the consumed file and not its path, so the
+  document no longer depends on the folder the command ran in.
+- The console names the consumed statements that cannot be used, and
+  `vex_emitted` counts them in `rejected`. The new `applied` says how many of
+  the `consumed` ones are in the document. With `--policy first-wins` the
+  console said they were merged when they were not.
+- A CSAF vulnerability can give more statements than before, one for each
+  reason, so `skipped` can be higher.
+
+### Output files
+
+- A command whose output would replace a file it read exits `3` and leaves that
+  file as it was. `sdlc-evidence sarif bundle.json --output bundle.json` replaced
+  the bundle and exited `0`, and so did `vex`, `statement`, `guac` and `oscal`.
+  `collect --output` could replace the SBOM it had just read, and
+  `run --output-dir` an evidence file called `bundle.json`. `enrich` still writes
+  the bundle in place, `evaluate` can still write over its `--evidence` file, and
+  an earlier output of this tool in an input directory can still be written again.
+- On Windows, a read-only output left a copy of the previous file next to the new
+  one, for example `.bundle.json~o13e6bb` with the verdict of the previous
+  release. The copy is deleted now.
+- On Windows, a path that is too long says so. It was reported as
+  `No such file or directory`.
+
 ### `evaluate` and `bundle`
 
 - An evidence file with the same record twice, for example two `collect`
@@ -129,6 +177,99 @@ digests that `verify` and `statement` compute do not change.
   ignored, and now logs a warning: a misspelled `collection_errors` used to
   produce a bundle that recorded no failure at all.
 - The `evaluate_failed` event also carries `evidence` and `error_type`.
+
+### EPSS and KEV feeds, and control catalogs
+
+`enrich` attaches the same intelligence and reaches the same verdict for the
+same feeds. What it reports changes:
+
+- `cves_in_kev` in the `enrich_completed` event, and `kev=` on the console,
+  count a CVE once. A CVE that three scanners reported counted three times, so
+  the number could be higher than `distinct_cves`.
+- `distinct_cves` in the event, and `cves=` on the console, count only CVE ids.
+  Other ids in `cve_ids`, such as `GHSA-`, were counted too.
+- The console names CVEs that the EPSS feed has no score for, and the event says
+  how many there are in `cves_without_epss`.
+- The log warns about an EPSS feed with CVE rows that cannot be read, and about
+  one that does not end with a newline, which is how a cut plain CSV looks. The
+  rest of the feed is used, as before.
+
+Three inputs have a size limit and end the command with exit `3` past it: 50 MB
+for an EPSS feed once decompressed, 25 MB for a KEV catalog, and 25 MB for a
+control catalog given with `--catalog`. On 22 December 2026 the published EPSS
+feed had 13 MB decompressed and the KEV catalog 2 MB.
+
+### Controls that only recommend evidence
+
+`SSDF-PS.4` and `SSDF-PO.6` in `catalog-ssdf-1.2.yaml`, `OSPS-SA-03.02` and
+`OSPS-BR-02.01` in `catalog-osps-baseline.yaml`, and any control of your own
+with no `required_evidence_types` are still `partial` when the recommended
+evidence is missing. Their rationale now says that the control requires no
+evidence. It used to say that required evidence was present, even for a release
+with no evidence at all. The rationale is part of what is hashed, so the digest
+of such a bundle changes too. Older bundles still verify.
+
+### Waivers
+
+The same waivers apply to the same releases, and no exit code changes. What the
+tool says about them does:
+
+- `run` and `evaluate` list the waivers to check, on the console and as
+  `waiver_warning` events. One that waived a control is listed when it has no
+  `scope`, so it covers every application and release, or when it lasts more
+  than 92 days. One that is in force for the release is listed when it names a
+  control the catalog does not have, such as `SSDF-PW-7` for `SSDF-PW.7`. It
+  waived nothing, and nothing said why.
+- `report.md` and `summary.html` have the same texts next to each waiver.
+- `exceptions validate` and `exceptions list` mark a waiver with no scope and one
+  that lasts more than 92 days. Their events have the texts in `warnings`.
+- `exceptions validate` and `exceptions list` go on after a file they cannot
+  open, and report it like a file they cannot parse. They stopped there.
+
+### Error messages
+
+The exit code of a bad input is still `3`. What the command prints changes, and
+so do `error_type` and `reason` in the `command_failed` event:
+
+- A control catalog that cannot be used is named, whatever is wrong with it, and
+  `error_type` is `ParseError`. It was `UnicodeDecodeError`, `RecursionError`,
+  `ValueError` or `ValidationError`, and only some of the messages had the file.
+- A rejected `--commit-sha` says what one looks like. That one and any other
+  rejected value of the application or the release are named by their option, and
+  `error_type` is `BadParameter`. It was a `ValidationError` about a field such
+  as `ReleaseContext.commit_sha`.
+- A file that cannot be read or written is reported without the class of the
+  exception in `reason`, and without the advice to run again with `--verbose`.
+- `--json-logs` after the command is still refused. The answer is an event on
+  stdout instead of text on stderr, and it says that the option goes before the
+  command.
+
+### Text from the inputs in the terminal
+
+A waiver, a report or a file name could change what the terminal shows, and
+could run a command of GitHub Actions or Azure DevOps in the log of a job.
+`bundle.json`, the reports and the exit codes do not change. The terminal and
+the logs do:
+
+- A control character is spelled out, for example `\x1b` or `\n`.
+- The first character of a command is spelled out too: `##[error]` is shown as
+  `\x23#[error]`, and a line that would start with `::error::` starts with
+  `\x3a:error::`.
+- In the JSON events these characters are JSON escapes, so a parser reads the
+  same values as before.
+- `[red]` and `:key:` in a path are printed as written. The first used to
+  disappear and the second became an emoji.
+
+### Which control catalog is in use
+
+- `--catalog catalog-ssdf-1.2.yaml` no longer prints a warning when it selects
+  the bundled catalog, and neither do the other bundled names except
+  `catalog.yaml`. A file with one of these names in the working directory is
+  still used instead of the bundled catalog, and that now prints a warning.
+  `./catalog-ssdf-1.2.yaml` means the file and prints none.
+- `run`, `evaluate` and `bundle` print a `Catalog` row when the catalog is not
+  the default one.
+- `bundle_built` has two new keys, `catalog` and `catalog_origin`.
 
 ## 4.3.4
 

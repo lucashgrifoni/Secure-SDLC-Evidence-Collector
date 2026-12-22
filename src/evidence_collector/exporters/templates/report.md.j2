@@ -78,7 +78,7 @@ No gaps detected.
 ### Justifications
 
 {% for exception in exceptions_in_force %}
-- **`{{ exception.exception_id | md_code }}`** ({{ exception.control_id | md }}): {{ exception.justification | md }}
+- **`{{ exception.exception_id | md_code }}`** ({{ ([exception.control_id] + coverage_warnings(exception)) | map("md") | join(", ") }}): {{ exception.justification | md }}
 {% endfor %}
 {% endif %}
 {% if exceptions_not_in_force %}

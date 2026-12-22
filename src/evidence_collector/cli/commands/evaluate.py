@@ -11,7 +11,7 @@ import typer
 from evidence_collector.application.bundle_file import quote_keys, read_json
 from evidence_collector.application.orchestrator import BundleBuildResult, build_bundle
 from evidence_collector.application.strict_inputs import UnusedInputs, made_for_another_commit
-from evidence_collector.cli._builders import build_application, build_release
+from evidence_collector.cli._builders import CommitShaOption, build_application, build_release
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import (
     EXIT_INPUT_ERROR,
@@ -22,6 +22,7 @@ from evidence_collector.cli._exit_codes import (
 from evidence_collector.cli._render import (
     render_summary,
     render_unused_inputs,
+    render_waiver_warnings,
     warn_absolute_paths,
     warn_outside_artifact_root,
 )
@@ -146,6 +147,7 @@ def evaluate(
 
     exceptions = []
     waiver_errors: list[CollectionError] = []
+    waiver_files: list[Path] = []
     if exceptions_dir:
         # Reuse the collector rather than parsing waiver files here: it already
         # de-duplicates a waiver supplied through two directories, records an
@@ -156,6 +158,7 @@ def evaluate(
             release=release, exceptions_dirs=list(exceptions_dir), artifact_root=artifact_root
         ).collect()
         exceptions = waiver_report.exceptions
+        waiver_files = waiver_report.sources
         waiver_errors = [
             CollectionError.clipped(error.path.as_posix(), error.reason)
             for error in waiver_report.errors
@@ -181,7 +184,7 @@ def evaluate(
         stop_on_unused_inputs(unused, event="evaluate_failed", output="bundle")
 
     ensure_directory(output_dir)
-    reports = export_report_set(bundle, output_dir)
+    reports = export_report_set(bundle, output_dir, inputs=waiver_files)
 
     result = BundleBuildResult(
         bundle=bundle,
@@ -194,6 +197,7 @@ def evaluate(
     render_unused_inputs(unused)
     # `collect` recorded the evidence paths, and warned about them itself.
     warn_absolute_paths([], waiver_errors, artifact_root)
+    render_waiver_warnings(result.bundle)
     raise typer.Exit(code=fail_on_exit_code(bundle.summary.release_status, fail_on))
 
 
@@ -208,7 +212,7 @@ def register(app: typer.Typer) -> None:
         application: Annotated[str, typer.Option(help="Application name")],
         repository: Annotated[str, typer.Option(help="Repository reference")],
         release_id: Annotated[str, typer.Option("--release-id", help="Release identifier")],
-        commit_sha: Annotated[str, typer.Option("--commit-sha", help="Commit SHA for the release")],
+        commit_sha: CommitShaOption,
         output_dir: Annotated[
             Path, typer.Option("--output-dir", help="Directory where bundle outputs are written")
         ] = Path("output"),

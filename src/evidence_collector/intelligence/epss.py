@@ -19,17 +19,20 @@ docstring said.
 from __future__ import annotations
 
 import csv
-import gzip
 import io
+import itertools
 import logging
 import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from evidence_collector.intelligence._feeds import MALFORMED_FEED
+from evidence_collector.intelligence._feeds import MALFORMED_FEED, read_feed
 
 logger = logging.getLogger(__name__)
+
+# The feed of 2026-12-22 is 13 MB once decompressed, with 432,111 CVEs.
+_MAX_MB = 50
 
 _HEADER_DATE_PATTERN = re.compile(r"score_date:([0-9]{4}-[0-9]{2}-[0-9]{2})")
 _HEADER_MODEL_PATTERN = re.compile(r"model_version:(v?[0-9][\w.\-]*)")
@@ -54,15 +57,6 @@ class EpssFeed:
 
     def get(self, cve_id: str) -> EpssRecord | None:
         return self.records.get(cve_id.upper())
-
-
-def _open_csv(path: Path) -> io.TextIOWrapper | io.StringIO:
-    """Open ``path`` for text reading, transparently gunzipping ``.gz``."""
-    if path.suffix == ".gz":
-        # gzip.open returns binary by default; wrap in TextIOWrapper.
-        return io.TextIOWrapper(gzip.open(path, "rb"), encoding="utf-8-sig", newline="")
-    raw_bytes = path.read_bytes()
-    return io.StringIO(raw_bytes.decode("utf-8-sig", errors="replace"))
 
 
 def _parse_float(value: str) -> float | None:
@@ -98,48 +92,53 @@ def load_epss_feed(path: Path) -> EpssFeed:
 
 
 def _read_epss(path: Path) -> EpssFeed:
-    """Parse ``path``, raising on anything :data:`MALFORMED_FEED` names.
+    """Parse ``path``, raising on anything :data:`MALFORMED_FEED` names."""
+    content = read_feed(path, _MAX_MB)
+    # The published .gz is UTF-8. In a plain CSV, which people cut and edit, a
+    # bad byte costs only the row it is in.
+    errors = "strict" if path.suffix == ".gz" else "replace"
+    lines = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig", errors=errors, newline="")
 
-    Split out from :func:`load_epss_feed` so one guard covers the decompress
-    and decode as well as the open. The guard used to sit around ``_open_csv``
-    alone, where it could not fire: ``gzip.open`` is lazy, so a file that is
-    not gzip at all, or a download cut off mid-stream, only fails on the first
-    read inside the ``with`` block below.
-    """
-    feed_date: str | None = None
-    model_version: str | None = None
-    records: dict[str, EpssRecord] = {}
+    feed = EpssFeed(feed_date=None)
+    header = lines.readline()
+    comment_lines = 0
+    if header.startswith("#"):
+        if match := _HEADER_DATE_PATTERN.search(header):
+            feed.feed_date = match.group(1)
+        if match := _HEADER_MODEL_PATTERN.search(header):
+            feed.model_version = match.group(1)
+        header = lines.readline()
+        comment_lines = 1
 
-    with _open_csv(path) as stream:
-        first_line = stream.readline()
-        if first_line.startswith("#"):
-            match = _HEADER_DATE_PATTERN.search(first_line)
-            if match:
-                feed_date = match.group(1)
-            model_match = _HEADER_MODEL_PATTERN.search(first_line)
-            if model_match:
-                model_version = model_match.group(1)
-            header_line = stream.readline()
-        else:
-            header_line = first_line
-        if not header_line:
-            return EpssFeed(feed_date=feed_date, model_version=model_version, records={})
-
-        reader = csv.DictReader(
-            io.StringIO(header_line + stream.read()),
+    reader = csv.DictReader(itertools.chain([header], lines))
+    unreadable: list[int] = []
+    readable = 0
+    for row in reader:
+        cve_id = (row.get("cve") or row.get("cveID") or "").strip().upper()
+        if not cve_id.startswith("CVE-"):
+            continue
+        score = _parse_float(row.get("epss", ""))
+        percentile = _parse_float(row.get("percentile", ""))
+        if score is None or percentile is None:
+            unreadable.append(comment_lines + reader.line_num)
+            continue
+        readable += 1
+        feed.records[cve_id] = EpssRecord(
+            cve_id=cve_id,
+            epss_score=score,
+            epss_percentile=percentile,
         )
-        for row in reader:
-            cve_id = (row.get("cve") or row.get("cveID") or "").strip().upper()
-            if not cve_id.startswith("CVE-"):
-                continue
-            score = _parse_float(row.get("epss", ""))
-            percentile = _parse_float(row.get("percentile", ""))
-            if score is None or percentile is None:
-                continue
-            records[cve_id] = EpssRecord(
-                cve_id=cve_id,
-                epss_score=score,
-                epss_percentile=percentile,
-            )
 
-    return EpssFeed(feed_date=feed_date, model_version=model_version, records=records)
+    # A CVE that is missing from the feed looks like one EPSS does not score.
+    if unreadable:
+        logger.warning(
+            "EPSS feed %s: %d of %d CVE rows could not be read, the first on line %d. "
+            "Those CVEs count as having no EPSS score.",
+            path,
+            len(unreadable),
+            len(unreadable) + readable,
+            unreadable[0],
+        )
+    if not content.endswith((b"\n", b"\r")):
+        logger.warning("EPSS feed %s does not end with a newline, so it may be cut short.", path)
+    return feed

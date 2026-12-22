@@ -11,6 +11,7 @@ import typer
 
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.schema import bundle_json_schema_text
 
 
@@ -45,4 +46,6 @@ def register(app: typer.Typer) -> None:
         if is_json_logs():
             emit_event("schema_emitted", output=str(output_path))
         else:
-            console.print(f"[output]EvidenceBundle JSON Schema[/output] → {output_path}")
+            console.print(
+                f"[output]EvidenceBundle JSON Schema[/output] → {escape(str(output_path))}"
+            )

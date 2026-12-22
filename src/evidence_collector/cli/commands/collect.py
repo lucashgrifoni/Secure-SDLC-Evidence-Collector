@@ -9,7 +9,7 @@ from typing import Annotated
 import typer
 
 from evidence_collector.application.strict_inputs import UnusedInputs, made_for_another_commit
-from evidence_collector.cli._builders import build_release
+from evidence_collector.cli._builders import CommitShaOption, build_release
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
@@ -20,6 +20,7 @@ from evidence_collector.cli._render import (
 )
 from evidence_collector.cli._state import EVIDENCE_ADAPTER, console, is_json_logs
 from evidence_collector.cli._strict import StrictInputs, stop_on_unused_inputs
+from evidence_collector.cli._text import escape
 from evidence_collector.domain.models import CollectionError
 from evidence_collector.exporters._atomic import write_atomic
 
@@ -30,7 +31,7 @@ def register(app: typer.Typer) -> None:
     @app.command("collect")
     def cmd_collect(
         release_id: Annotated[str, typer.Option("--release-id", help="Release identifier")],
-        commit_sha: Annotated[str, typer.Option("--commit-sha", help="Commit SHA for the release")],
+        commit_sha: CommitShaOption,
         output_path: Annotated[
             Path, typer.Option("--output", help="Where to write the evidence file (JSON object)")
         ] = Path("evidence.json"),
@@ -119,14 +120,15 @@ def register(app: typer.Typer) -> None:
             ],
             "ignored_files": [path.as_posix() for path in report.ignored],
         }
-        write_atomic(output_path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+        write_atomic(output_path, text, inputs=report.sources)
         if is_json_logs():
             emit_event(
                 "evidence_collected", evidence_count=len(report.evidence), output=str(output_path)
             )
         else:
             console.print(
-                f"[output]Collected[/output] {len(report.evidence)} evidence records → {output_path}"
+                f"[output]Collected[/output] {len(report.evidence)} evidence records → {escape(str(output_path))}"
             )
         render_unused_inputs(unused)
         warn_absolute_paths(report.evidence, report.errors, artifact_root)

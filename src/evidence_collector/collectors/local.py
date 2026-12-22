@@ -11,6 +11,7 @@ import codecs
 import json
 import logging
 import os
+from collections.abc import Sized
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -222,6 +223,9 @@ class LocalCollectionReport:
     # free-form manifest there otherwise gets no evidence and no word about it.
     ignored: list[Path] = field(default_factory=list)
     inspected_files: int = 0
+    # The files that gave evidence or a waiver, as they were found: an output
+    # must not replace one. They stay in this process, unlike the paths above.
+    sources: list[Path] = field(default_factory=list)
 
 
 class LocalArtifactCollector:
@@ -466,15 +470,18 @@ class LocalArtifactCollector:
 
     def collect(self) -> LocalCollectionReport:
         report = LocalCollectionReport()
-        for file_path in self._walk_once(self._artifacts_dirs, report):
-            report.inspected_files += 1
-            self._ingest_artifact(file_path, report)
-        for file_path in self._walk_once(self._attestations_dirs, report):
-            report.inspected_files += 1
-            self._ingest_attestation(file_path, report)
-        for file_path in self._walk_once(self._exceptions_dirs, report):
-            report.inspected_files += 1
-            self._ingest_exception(file_path, report)
+        records: Sized
+        for directories, ingest, records in (
+            (self._artifacts_dirs, self._ingest_artifact, report.evidence),
+            (self._attestations_dirs, self._ingest_attestation, report.evidence),
+            (self._exceptions_dirs, self._ingest_exception, report.exceptions),
+        ):
+            for file_path in self._walk_once(directories, report):
+                report.inspected_files += 1
+                before = len(records)
+                ingest(file_path, report)
+                if len(records) > before:
+                    report.sources.append(file_path)
         report.evidence, collisions = deduplicate_evidence(report.evidence)
         report.errors.extend(collisions)
         report.exceptions = self._deduplicate_exceptions(report.exceptions, report)

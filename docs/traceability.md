@@ -37,6 +37,7 @@ How it stays current:
 | Parse GitLab Security Reports | `parsers/gitlab_security.py` | `tests/fixtures/real/gitlab/*.json` (real analyzer captures) | `tests/unit/test_gitlab_security_report.py` | `scan.type` decides `sast_scan`, `secrets_scan`, `sca_scan` (dependency and container scanning) or `dast_scan`; `scan.status: failure` gives `invalid` | matches |
 | Parse YAML/JSON attestations | `parsers/attestation.py` | `examples/sample_release/attestations/*.yaml` | an attestation with an unknown key is refused and reported as a collection error | `evidence_type`, `producer` and `subject_ref` are required; custom data goes under `metadata` | matches |
 | 25 MB safety cap | `parsers/_common.py::ensure_file` (`MAX_INPUT_BYTES`) | `tests/unit/test_parser_safety.py::test_oversize_file_hits_safety_cap`, `tests/unit/test_local_collector.py::test_oversized_artifact_is_reported_not_dropped` | large SARIF → raises `ParseError`, reported as a collection error | reject > 25 MB | matches |
+| 50 MB cap on a decompressed EPSS feed, 25 MB on a CISA KEV feed | `intelligence/_feeds.py::read_feed` | `tests/unit/test_feed_integrity.py::test_a_small_gzip_that_expands_past_the_limit_is_refused`, `tests/unit/test_feed_integrity.py::test_a_kev_file_past_the_limit_is_refused` | gzip of less than 1 MB with 52 MB of rows; KEV file just past 25 MB | the feed is unusable, and `enrich` exits `3` | matches |
 
 ## 2 · Classification promises (SARIF → canonical evidence_type)
 

@@ -222,11 +222,15 @@ Every required evidence type needs at least one record with status
 `passed`, `completed` or `generated`. A record with any other status,
 such as `failed` or `invalid`, does not satisfy the control and counts
 as missing. When every required type is satisfied the control is `met`,
-or `partial` if a recommended type is not. A record of a required or
-recommended type that did not satisfy never changes the verdict and is
-not in `evidence_refs`. A `met` or `partial` rationale names each such
-record with its status, ending with a sentence such as `Evidence
-promptfoo-1a4d6017fd82 (failed) of type ai_safety_eval did not count.`
+or `partial` if a recommended type is not. A control that only recommends
+evidence is therefore `partial` with no record at all. Its `confidence` is
+then `medium`, and its rationale says that it requires no evidence.
+
+A record of a required or recommended type that did not satisfy never
+changes the verdict and is not in `evidence_refs`. A `met` or `partial`
+rationale names each such record with its status, ending with a sentence
+such as `Evidence promptfoo-1a4d6017fd82 (failed) of type ai_safety_eval
+did not count.`
 A `missing` rationale says that records of a missing required type are
 present but did not satisfy the control. Types with no record at all are
 still reported as "missing required evidence types". A `waived`
@@ -247,7 +251,7 @@ rationale names the exception, not the records.
 | Field | Type | Notes |
 |-------|------|-------|
 | `evidence_coverage_score` | 0–100 | Ratio of earned/total weight across required + recommended evidence. |
-| `confidence_score` | 0–100 | Average of `confidence` across satisfied evaluations. |
+| `confidence_score` | 0–100 | Average of `confidence` across `met` and `partial` evaluations. A control that only recommends evidence counts as `medium` even with no record, so read this next to `evidence_coverage_score`. |
 | `release_status` | enum | `ready`, `conditional`, `not_ready`. |
 | `missing_critical_evidence` | string[] | `control_id:evidence_type` pairs for critical/high gaps. |
 | `total_controls` / `controls_met` / `controls_partial` / `controls_missing` / `controls_waived` / `controls_not_applicable` | int | Counters validated against `total_controls`. |

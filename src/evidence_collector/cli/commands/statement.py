@@ -22,6 +22,7 @@ from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.exporters._atomic import write_all_or_nothing
 from evidence_collector.exporters.intoto import (
     PREDICATE_TYPE_NAMES,
@@ -113,7 +114,7 @@ def register(app: typer.Typer) -> None:
         # same bundle, or neither file changes. Two independent writes left a
         # new statement beside the previous bundle's envelope when the second
         # one failed (on Windows, another process holding the envelope open).
-        write_all_or_nothing(payloads)
+        write_all_or_nothing(payloads, inputs=[bundle_path])
 
         emitted_predicate_url = predicate_type_url(predicate_type_literal)
         if is_json_logs():
@@ -128,7 +129,9 @@ def register(app: typer.Typer) -> None:
         else:
             console.print(
                 f"[output]in-toto Statement[/output] · "
-                f"predicateType={emitted_predicate_url} → {output}"
+                f"predicateType={emitted_predicate_url} → {escape(str(output))}"
             )
             if envelope_path is not None:
-                console.print(f"[output]DSSE envelope (unsigned)[/output] → {envelope_path}")
+                console.print(
+                    f"[output]DSSE envelope (unsigned)[/output] → {escape(str(envelope_path))}"
+                )

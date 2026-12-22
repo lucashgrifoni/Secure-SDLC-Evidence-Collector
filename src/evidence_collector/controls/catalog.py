@@ -14,11 +14,15 @@ from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Literal, cast
 
-import yaml
-from pydantic import TypeAdapter
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from evidence_collector.domain.models import CatalogRef, ControlDefinition
-from evidence_collector.parsers._common import safe_load_yaml
+from evidence_collector.parsers._common import (
+    ParseError,
+    parse_yaml,
+    read_artifact,
+    validation_detail,
+)
 
 
 def bundled_catalog_names() -> list[str]:
@@ -32,6 +36,8 @@ def bundled_catalog_names() -> list[str]:
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_CATALOG_NAME = "catalog.yaml"
+
 
 def _coerce_path(path: str | Path) -> Path:
     """Resolve ``path`` to a readable catalog file.
@@ -43,14 +49,31 @@ def _coerce_path(path: str | Path) -> Path:
     catalog-ai.yaml` raised FileNotFoundError, and the only documented way in
     was an `importlib.resources` incantation that breaks under pipx, Windows
     and containers where the interpreter is `python3`. The filesystem is still
-    consulted first for the name exactly as given; a bare name that resolves to
-    a bundled catalog warns when a file of the resolved name sits in the working
-    directory.
+    consulted first for the name exactly as given.
+
+    ``catalog.yaml`` is the likeliest name of a user's own file, so the bundled
+    copy in its place is reported. The other names are the tool's own, so there
+    it is a file in the working directory that is reported. A substituted
+    control set is a substituted verdict.
     """
     candidate = Path(path).expanduser()
-    if candidate.is_file():
-        return candidate
     name = candidate.name
+    # Decided on the text as given: Path drops a leading `./`, which is exactly
+    # the syntax of someone pointing at their own file.
+    expects_bundled = (
+        str(path) == name
+        and name != DEFAULT_CATALOG_NAME
+        and not {name, f"{name}.yaml"}.isdisjoint(bundled_catalog_names())
+    )
+    if candidate.is_file():
+        if expects_bundled:
+            logger.warning(
+                "The control catalog is the file ./%s, not the bundled catalog of the same "
+                "name. Pass ./%s if you mean the file, or rename it to use the bundled one.",
+                name,
+                name,
+            )
+        return candidate
     if not name:
         # `--catalog ""` or `--catalog .` named no file at all; refuse it
         # clearly instead of failing deep in the bundled-name lookup.
@@ -69,21 +92,11 @@ def _coerce_path(path: str | Path) -> Path:
                 resolved = bundled_catalog_path(spelling)
             except FileNotFoundError:
                 continue
-            # The fallback is a real feature, but it must never be silent.
-            # ``catalog.yaml`` is both the default bundled name and the most
-            # likely name a user gives their own file: running from one
-            # directory up turned `--catalog catalog.yaml` into "evaluate
-            # against the stock 13 controls", verdict `ready`, exit 0, with
-            # nothing in stdout, stderr or the bundle to say the org catalog
-            # was never read. A substituted control set is a substituted
-            # verdict. A bare name without an extension (`catalog-ssdf-1.2`)
-            # is the documented way to ask for a bundled catalog and cannot be
-            # a local file the user meant, so only a file-like name warns.
-            # Decided on the text as given: Path drops a leading `./`, which
-            # is exactly the syntax of someone pointing at their own file.
-            # A file of the resolved name in the working directory may be the
-            # user's own catalog, so that case keeps the warning too.
-            if spelling != name and str(path) == name and not Path(spelling).exists():
+            # Running from one directory up turned `--catalog catalog.yaml`
+            # into "evaluate against the stock 13 controls", verdict `ready`,
+            # exit 0. With `catalog-ssdf-1.2`, a file of that name and `.yaml`
+            # may be the user's own catalog too.
+            if expects_bundled and not Path(spelling).exists():
                 return resolved
             logger.warning(
                 "Control catalog %r was not found on disk; falling back to the "
@@ -101,32 +114,32 @@ def _coerce_path(path: str | Path) -> Path:
     )
 
 
-def _parse_catalog(content: str, source: str) -> list[ControlDefinition]:
-    try:
-        raw = safe_load_yaml(content) or {}
-    except yaml.YAMLError as exc:
-        raise ValueError(f"Invalid YAML in control catalog {source}: {exc}") from exc
-
+def _parse_catalog(content: bytes, source: Path) -> list[ControlDefinition]:
+    """The controls in ``content``, or a ``ParseError`` that names ``source``."""
+    raw = parse_yaml(content, source)
     if not isinstance(raw, dict) or "controls" not in raw:
-        raise ValueError(f"Control catalog {source} must contain a top-level 'controls' list")
+        raise ParseError(f"Control catalog {source} must contain a top-level 'controls' list")
 
     entries = raw["controls"]
     if not isinstance(entries, list):
-        raise ValueError(f"Control catalog {source} 'controls' must be a list")
+        raise ParseError(f"Control catalog {source} 'controls' must be a list")
     if not entries:
         # An empty catalog made the gate fail OPEN: zero controls means zero
         # gaps, so `build_summary` returned `ready` with coverage 0 and the
         # command exited 0. A truncated or half-written catalog therefore
         # passed every release silently. There is no honest verdict to give
         # for "nothing was checked", so refuse at the boundary.
-        raise ValueError(
+        raise ParseError(
             f"Control catalog {source} has an empty 'controls' list. A catalog that "
             "defines no controls cannot evaluate a release: it would report `ready` "
             "because nothing was checked."
         )
 
-    adapter: TypeAdapter[list[ControlDefinition]] = TypeAdapter(list[ControlDefinition])
-    controls = adapter.validate_python(entries)
+    adapter = TypeAdapter(list[ControlDefinition], config=ConfigDict(title="controls"))
+    try:
+        controls = adapter.validate_python(entries)
+    except ValidationError as exc:
+        raise ParseError(f"Control catalog {source}: {validation_detail(exc)}") from exc
 
     seen: set[str] = set()
     duplicates: list[str] = []
@@ -135,7 +148,7 @@ def _parse_catalog(content: str, source: str) -> list[ControlDefinition]:
             duplicates.append(control.control_id)
         seen.add(control.control_id)
     if duplicates:
-        raise ValueError(f"Control catalog {source} has duplicate control_id entries: {duplicates}")
+        raise ParseError(f"Control catalog {source} has duplicate control_id entries: {duplicates}")
 
     return controls
 
@@ -143,11 +156,12 @@ def _parse_catalog(content: str, source: str) -> list[ControlDefinition]:
 def load_catalog(path: str | Path) -> list[ControlDefinition]:
     """Load and validate a control catalog from the given filesystem path."""
     resolved = _coerce_path(path)
-    content = resolved.read_text(encoding="utf-8")
-    return _parse_catalog(content, str(resolved))
+    return _parse_catalog(_read_catalog(resolved), resolved)
 
 
-_DEFAULT_CATALOG_NAME = "catalog.yaml"
+def _read_catalog(path: Path) -> bytes:
+    """The bytes of a catalog file, up to the limit every evidence file has."""
+    return read_artifact(path, "application/yaml")[1]
 
 
 @cache
@@ -155,8 +169,7 @@ def default_catalog() -> list[ControlDefinition]:
     """Return the control catalog bundled with the package (cached)."""
     resource = files("evidence_collector.controls.data").joinpath("catalog.yaml")
     with as_file(resource) as path:
-        content = Path(path).read_text(encoding="utf-8")
-    return _parse_catalog(content, "packaged catalog.yaml")
+        return _parse_catalog(Path(path).read_bytes(), Path(path))
 
 
 def catalog_from_source(
@@ -184,13 +197,13 @@ def catalog_with_provenance(
     asking about the file.
     """
     if path is None:
-        resource = files("evidence_collector.controls.data").joinpath(_DEFAULT_CATALOG_NAME)
+        resource = files("evidence_collector.controls.data").joinpath(DEFAULT_CATALOG_NAME)
         with as_file(resource) as resolved:
             raw = Path(resolved).read_bytes()
-        origin, name = "builtin", _DEFAULT_CATALOG_NAME
+        origin, name = "builtin", DEFAULT_CATALOG_NAME
     else:
         resolved = _coerce_path(path)
-        raw = resolved.read_bytes()
+        raw = _read_catalog(resolved)
         # A packaged catalog stays `builtin` even when it is reached by path,
         # because what a reader needs to know is whether the controls are the
         # shipped ones — not how the operator spelled the argument.
@@ -199,7 +212,7 @@ def catalog_with_provenance(
         # of detail `--artifact-root` exists to keep out of a published bundle.
         name = resolved.name
 
-    controls = _parse_catalog(raw.decode("utf-8"), name)
+    controls = _parse_catalog(raw, Path(resolved))
     ref = CatalogRef(
         origin=cast(Literal["builtin", "custom"], origin),
         name=name,

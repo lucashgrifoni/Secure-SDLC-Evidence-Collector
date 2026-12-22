@@ -44,14 +44,17 @@ The working flow is `run --risk-mode epss-weighted`, then
 `release_status` under the mode recorded in the bundle (a bundle built with the
 default `off` keeps its verdict). `enrich` exits `0` either way, so gate on the
 enriched bundle's `summary.release_status`, or pass its evidence to
-`evaluate --risk-mode epss-weighted`. Details in
-[limitations §14](limitations.md).
+`evaluate --risk-mode epss-weighted`. `enrich` also names the CVEs that the EPSS
+feed has no score for. Details in [limitations §14](limitations.md).
 
 ## Release context (required on `run`)
 
 - `--application` · `--repository` · `--release-id` · `--commit-sha`
 - optional: `--branch`, `--environment`, `--owner-team`, `--pipeline-run-id`,
   `--build-id`, `--artifact-digest`, `--tag`
+
+`--commit-sha` takes 7 to 64 hexadecimal characters and not a name such as
+`HEAD`. Use `--commit-sha "$(git rev-parse HEAD)"` for the commit you are on.
 
 `--environment` defaults to `production` and is recorded in the bundle as
 stated fact. Set it explicitly when the run is not a production release, so the
@@ -66,13 +69,19 @@ evidence does not claim an environment nobody asserted.
   (repeatable).
 - `--catalog FILE.yaml` — override the default control catalog: a path, or
   the name of a bundled catalog with or without `.yaml` (`catalog-ssdf-1.2`
-  and `catalog-ssdf-1.2.yaml` both work).
+  and `catalog-ssdf-1.2.yaml` both work). A file with that name in the working
+  directory is used instead, with a warning; write `./catalog-ssdf-1.2.yaml`
+  when you mean the file. With `catalog.yaml` your own file is expected, so the
+  warning comes when the bundled one is used. The summary names every catalog
+  other than the default.
 - `--artifact-root PATH` — base directory that absolute artifact paths
   are rewritten against, so the bundle records repo-relative paths
   instead of leaking local filesystem locations. Recommended in CI. Without
   it, an absolute input directory is recorded in full and the command warns.
 - `--exceptions-dir PATH` — folder with YAML/JSON waiver files
-  (repeatable).
+  (repeatable). The output ends with the waivers to check: one that waived a
+  control although it has no `scope` or lasts more than 92 days, and one that
+  names a control the catalog does not have. They do not change the verdict.
 - `--fail-on ready|conditional|not_ready` — severity at which the exit
   status turns non-zero. Default `not_ready`; `ready` is accepted and behaves
   like `conditional`. See [Exit codes](#exit-codes).
@@ -160,8 +169,8 @@ other command prints one line naming the missing package and exits `3`.
 **Every failure that is not a release verdict exits `3`.** A missing or
 malformed bundle, an unreadable catalog, an invalid `--commit-sha`, an
 `--epss-feed` that could not be read, a rejected `--predicate-type` — all of
-them, on every command, with a single-line explanation (`--verbose` for the
-traceback). The full taxonomy:
+them, on every command, with a single-line explanation (`sdlc-evidence
+--verbose <command>` for the traceback). The full taxonomy:
 
 | Code | Meaning | Where |
 |---|---|---|
@@ -173,6 +182,15 @@ traceback). The full taxonomy:
 A wrapper can therefore branch on the code alone. Outside `doctor`, `1` means
 `conditional` and nothing else; `3` means "nothing was produced, do not read
 this as a verdict".
+
+An output that would replace a file the command read exits `3` too, and the
+file stays as it was. That covers the bundle given to `vex`, `sarif`,
+`statement`, `guac` and `oscal`, the catalog given to `oscal`, and every file
+in an input directory that gave `run`, `collect` or `evaluate` evidence or a
+waiver. `enrich` writes its bundle in place, and `evaluate` can write over the
+`--evidence` file, because the bundle carries the same evidence. An earlier
+output of this tool in an input directory is not evidence, so it can be written
+again.
 
 One input is deliberately not fatal: an input directory passed to `run`,
 `collect` or `evaluate` (`--artifacts-dir`, `--attestations-dir`,
@@ -213,10 +231,13 @@ rejected value such as `--fail-on banana`. The CLI replaces Click's default of
 
 `--json-logs`, or `SDLC_JSON_LOGS=1` in the environment, turns stdout into
 NDJSON: one JSON object per line, each with an `event` field, failures and
-usage errors included. `--version` prints a `version` event; `--help` stays
+usage errors included. The option goes before the command, as in
+`sdlc-evidence --json-logs run ...`, and so does `--verbose`. `--version` prints a `version` event; `--help` stays
 plain text, and so does the help printed by `sdlc-evidence` or
 `sdlc-evidence exceptions` run without a subcommand, which exit `0`. Without
-JSON logs, human-readable errors go to stderr.
+JSON logs, human-readable errors go to stderr. Text that comes from an input is
+shown with its control characters spelled out (`\x1b`), and so is the first
+character of what a CI runner would execute (`\x3a:error::`).
 
 Commands whose output is a document wrap it in an event under JSON logs:
 `schema` prints `schema_emitted` with the schema under `.schema`, and `oscal`

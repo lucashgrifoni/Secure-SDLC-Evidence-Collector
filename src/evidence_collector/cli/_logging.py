@@ -12,28 +12,34 @@ Keeping a single emission point means a future migration to
 
 from __future__ import annotations
 
-import json
 import logging
 
 import typer
 
 from evidence_collector.cli._state import is_json_logs
+from evidence_collector.cli._text import json_line, plain
 
 
 class _JsonLineFormatter(logging.Formatter):
     """One JSON object per log record, so stderr stays NDJSON too."""
 
     def format(self, record: logging.LogRecord) -> str:
-        return json.dumps(
+        return json_line(
             {
                 "event": "log",
                 "level": record.levelname.lower(),
                 "logger": record.name,
                 "message": record.getMessage(),
-            },
-            ensure_ascii=False,
-            sort_keys=True,
+            }
         )
+
+
+class _TextFormatter(logging.Formatter):
+    """The message of a record as text, on one line."""
+
+    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802
+        record.message = plain(record.message)
+        return super().formatMessage(record)
 
 
 def configure_logging(verbose: bool) -> None:
@@ -59,10 +65,9 @@ def configure_logging(verbose: bool) -> None:
         package.setLevel(level)
         package.propagate = False
         return
-    logging.basicConfig(
-        level=level,
-        format="%(asctime)s %(levelname)-7s %(name)s %(message)s",
-    )
+    text_handler = logging.StreamHandler()
+    text_handler.setFormatter(_TextFormatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
+    logging.basicConfig(level=level, handlers=[text_handler])
 
 
 def emit_event(event: str, **fields: object) -> None:
@@ -70,4 +75,4 @@ def emit_event(event: str, **fields: object) -> None:
     if not is_json_logs():
         return
     payload: dict[str, object] = {"event": event, **fields}
-    typer.echo(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    typer.echo(json_line(payload))

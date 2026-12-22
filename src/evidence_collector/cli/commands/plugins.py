@@ -7,6 +7,7 @@ from rich.table import Table
 
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 
 
 def register(app: typer.Typer) -> None:
@@ -25,7 +26,7 @@ def register(app: typer.Typer) -> None:
         table.add_column("Group")
         table.add_column("Names", overflow="fold")
         for group, names in listing.items():
-            table.add_row(group, ", ".join(names) if names else "[muted]<none>[/muted]")
+            table.add_row(group, escape(", ".join(names)) if names else "[muted]<none>[/muted]")
         console.print(table)
         console.print(
             "[muted]See https://lucashgrifoni.github.io/Secure-SDLC-Evidence-Collector/docs/plugins/ "

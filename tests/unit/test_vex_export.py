@@ -253,6 +253,8 @@ def test_build_openvex_marks_waived_cves_as_not_affected() -> None:
     assert statement["status"] == STATUS_NOT_AFFECTED
     assert "EX-001" in statement["status_notes"]
     assert statement["impact_statement"] == waiver.justification
+    # A waiver accepts a risk. It says nothing about where the code is.
+    assert "justification" not in statement
 
 
 def test_build_openvex_is_deterministic_for_same_inputs() -> None:

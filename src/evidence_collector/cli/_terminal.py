@@ -1,8 +1,8 @@
 """Building blocks for the layout `run`, `compare` and `doctor` print in a terminal.
 
 The layout is for a person at a colour terminal. Everywhere else (a pipe, a
-file, `NO_COLOR`, `TERM=dumb`, `--json-logs`) the commands print the tables they
-always printed, byte for byte, because scripts and CI logs read those.
+file, `NO_COLOR`, `TERM=dumb`, `--json-logs`) the commands print plain tables,
+which stay as they are because scripts and CI logs read them.
 
 The bar, mark and arrow characters have ASCII stand-ins for a console that
 cannot show them: the legacy Windows console, or a stream whose encoding is
@@ -17,8 +17,10 @@ from typing import Final
 from rich.console import Console
 
 from evidence_collector.cli._state import is_json_logs
+from evidence_collector.cli._text import escape
+from evidence_collector.controls.catalog import DEFAULT_CATALOG_NAME
 from evidence_collector.domain.enums import ControlEvaluationStatus
-from evidence_collector.domain.models import EvidenceBundle
+from evidence_collector.domain.models import CatalogRef, EvidenceBundle
 
 LABEL_WIDTH: Final[int] = 11
 BAR_WIDTH: Final[int] = 20
@@ -69,6 +71,19 @@ def label(text: str) -> str:
 def continuation() -> str:
     """The indent of a second line under a labelled row."""
     return INDENT + " " * LABEL_WIDTH
+
+
+def describe_catalog(catalog: CatalogRef) -> str:
+    """Which catalog it is. The name alone cannot tell a bundled one from a user's own."""
+    return f"{catalog.origin} {escape(catalog.name)} (sha256 {catalog.sha256[:12]})"
+
+
+def chosen_catalog(bundle: EvidenceBundle) -> str | None:
+    """The catalog behind the verdict, or None for the default one."""
+    catalog = bundle.catalog
+    if catalog is None or (catalog.origin, catalog.name) == ("builtin", DEFAULT_CATALOG_NAME):
+        return None
+    return describe_catalog(catalog)
 
 
 def score_bar(score: int, glyphs: Glyphs) -> str:
