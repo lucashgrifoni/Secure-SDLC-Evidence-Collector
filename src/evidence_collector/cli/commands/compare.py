@@ -13,10 +13,10 @@ from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._compare_view import render_compare_view
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
-from evidence_collector.cli._terminal import uses_layout
+from evidence_collector.cli._terminal import describe_catalog, uses_layout
 from evidence_collector.cli._text import escape
 from evidence_collector.domain.enums import ReleaseStatus
-from evidence_collector.domain.models import CatalogRef, EvidenceBundle
+from evidence_collector.domain.models import EvidenceBundle
 
 _FORMATS = ("table", "json")
 
@@ -43,11 +43,6 @@ def _status_delta(before: ReleaseStatus, after: ReleaseStatus) -> str:
     if _RELEASE_STATUS_RANK[after] > _RELEASE_STATUS_RANK[before]:
         return "⬇ regressed"
     return "="
-
-
-def _describe_catalog(catalog: CatalogRef) -> str:
-    # The name comes from the bundle file: escaped like every other bundle value.
-    return f"{catalog.origin} {escape(catalog.name)} (sha256 {catalog.sha256[:12]})"
 
 
 def register(app: typer.Typer) -> None:
@@ -147,8 +142,8 @@ def _print_drift_warnings(comparison: BundleComparison) -> None:
     if comparison.catalog_drift and comparison.before_catalog and comparison.after_catalog:
         console.print(
             "[status.warn]Catalog changed:[/status.warn] baseline was evaluated against "
-            f"{_describe_catalog(comparison.before_catalog)}; candidate against "
-            f"{_describe_catalog(comparison.after_catalog)}. Control changes marked "
+            f"{describe_catalog(comparison.before_catalog)}; candidate against "
+            f"{describe_catalog(comparison.after_catalog)}. Control changes marked "
             "'(catalog)' may come from the catalog rather than the evidence."
         )
     elif comparison.catalog_unknown:

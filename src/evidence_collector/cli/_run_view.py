@@ -16,6 +16,7 @@ from rich.console import Console
 from evidence_collector.application.orchestrator import BundleBuildResult
 from evidence_collector.cli._terminal import (
     Glyphs,
+    chosen_catalog,
     continuation,
     describe_mix,
     glyphs_for,
@@ -84,6 +85,9 @@ def _measures(bundle: EvidenceBundle, glyphs: Glyphs) -> list[str]:
         f"{label('Controls')}{_control_counts(summary, glyphs)}  "
         f"[muted]of {summary.total_controls}[/muted]",
     ]
+    catalog = chosen_catalog(bundle)
+    if catalog:
+        lines.append(label("Catalog") + catalog)
     risk = summary.risk_assessment
     if risk:
         lines.append(

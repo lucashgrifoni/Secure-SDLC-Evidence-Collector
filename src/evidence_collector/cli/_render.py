@@ -14,6 +14,7 @@ from rich.table import Table
 from evidence_collector.application.orchestrator import BundleBuildResult
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._terminal import chosen_catalog
 from evidence_collector.cli._text import escape
 from evidence_collector.controls.waivers import release_warnings
 from evidence_collector.domain.models import EvidenceBundle
@@ -24,6 +25,7 @@ def render_summary(result: BundleBuildResult) -> None:
     """Render the release-readiness summary as a Rich table or NDJSON event."""
     summary = result.bundle.summary
     risk = summary.risk_assessment
+    catalog = result.bundle.catalog
 
     if is_json_logs():
         emit_event(
@@ -41,6 +43,8 @@ def render_summary(result: BundleBuildResult) -> None:
             collection_error_count=len(result.bundle.collection_errors),
             missing_critical_evidence=list(summary.missing_critical_evidence),
             risk_rationale=risk.rationale if risk else None,
+            catalog=catalog.name if catalog else None,
+            catalog_origin=catalog.origin if catalog else None,
             bundle_json=str(result.json_path) if result.json_path else None,
             report_md=str(result.markdown_path) if result.markdown_path else None,
             summary_html=str(result.html_path) if result.html_path else None,
@@ -65,6 +69,9 @@ def render_summary(result: BundleBuildResult) -> None:
         "Evidence count",
         str(len(result.bundle.evidence)),
     )
+    chosen = chosen_catalog(result.bundle)
+    if chosen:
+        table.add_row("Catalog", chosen)
     if summary.missing_critical_evidence:
         table.add_row(
             "Missing critical/high",

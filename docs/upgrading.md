@@ -219,6 +219,17 @@ the logs do:
 - `[red]` and `:key:` in a path are printed as written. The first used to
   disappear and the second became an emoji.
 
+### Which control catalog is in use
+
+- `--catalog catalog-ssdf-1.2.yaml` no longer prints a warning when it selects
+  the bundled catalog, and neither do the other bundled names except
+  `catalog.yaml`. A file with one of these names in the working directory is
+  still used instead of the bundled catalog, and that now prints a warning.
+  `./catalog-ssdf-1.2.yaml` means the file and prints none.
+- `run`, `evaluate` and `bundle` print a `Catalog` row when the catalog is not
+  the default one.
+- `bundle_built` has two new keys, `catalog` and `catalog_origin`.
+
 ## 4.3.4
 
 ### Opt-in profiles

@@ -69,7 +69,11 @@ evidence does not claim an environment nobody asserted.
   (repeatable).
 - `--catalog FILE.yaml` — override the default control catalog: a path, or
   the name of a bundled catalog with or without `.yaml` (`catalog-ssdf-1.2`
-  and `catalog-ssdf-1.2.yaml` both work).
+  and `catalog-ssdf-1.2.yaml` both work). A file with that name in the working
+  directory is used instead, with a warning; write `./catalog-ssdf-1.2.yaml`
+  when you mean the file. With `catalog.yaml` your own file is expected, so the
+  warning comes when the bundled one is used. The summary names every catalog
+  other than the default.
 - `--artifact-root PATH` — base directory that absolute artifact paths
   are rewritten against, so the bundle records repo-relative paths
   instead of leaking local filesystem locations. Recommended in CI.

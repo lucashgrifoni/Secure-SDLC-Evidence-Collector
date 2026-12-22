@@ -36,6 +36,8 @@ def bundled_catalog_names() -> list[str]:
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_CATALOG_NAME = "catalog.yaml"
+
 
 def _coerce_path(path: str | Path) -> Path:
     """Resolve ``path`` to a readable catalog file.
@@ -47,14 +49,31 @@ def _coerce_path(path: str | Path) -> Path:
     catalog-ai.yaml` raised FileNotFoundError, and the only documented way in
     was an `importlib.resources` incantation that breaks under pipx, Windows
     and containers where the interpreter is `python3`. The filesystem is still
-    consulted first for the name exactly as given; a bare name that resolves to
-    a bundled catalog warns when a file of the resolved name sits in the working
-    directory.
+    consulted first for the name exactly as given.
+
+    ``catalog.yaml`` is the likeliest name of a user's own file, so the bundled
+    copy in its place is reported. The other names are the tool's own, so there
+    it is a file in the working directory that is reported. A substituted
+    control set is a substituted verdict.
     """
     candidate = Path(path).expanduser()
-    if candidate.is_file():
-        return candidate
     name = candidate.name
+    # Decided on the text as given: Path drops a leading `./`, which is exactly
+    # the syntax of someone pointing at their own file.
+    expects_bundled = (
+        str(path) == name
+        and name != DEFAULT_CATALOG_NAME
+        and not {name, f"{name}.yaml"}.isdisjoint(bundled_catalog_names())
+    )
+    if candidate.is_file():
+        if expects_bundled:
+            logger.warning(
+                "The control catalog is the file ./%s, not the bundled catalog of the same "
+                "name. Pass ./%s if you mean the file, or rename it to use the bundled one.",
+                name,
+                name,
+            )
+        return candidate
     if not name:
         # `--catalog ""` or `--catalog .` named no file at all; refuse it
         # clearly instead of failing deep in the bundled-name lookup.
@@ -73,21 +92,11 @@ def _coerce_path(path: str | Path) -> Path:
                 resolved = bundled_catalog_path(spelling)
             except FileNotFoundError:
                 continue
-            # The fallback is a real feature, but it must never be silent.
-            # ``catalog.yaml`` is both the default bundled name and the most
-            # likely name a user gives their own file: running from one
-            # directory up turned `--catalog catalog.yaml` into "evaluate
-            # against the stock 13 controls", verdict `ready`, exit 0, with
-            # nothing in stdout, stderr or the bundle to say the org catalog
-            # was never read. A substituted control set is a substituted
-            # verdict. A bare name without an extension (`catalog-ssdf-1.2`)
-            # is the documented way to ask for a bundled catalog and cannot be
-            # a local file the user meant, so only a file-like name warns.
-            # Decided on the text as given: Path drops a leading `./`, which
-            # is exactly the syntax of someone pointing at their own file.
-            # A file of the resolved name in the working directory may be the
-            # user's own catalog, so that case keeps the warning too.
-            if spelling != name and str(path) == name and not Path(spelling).exists():
+            # Running from one directory up turned `--catalog catalog.yaml`
+            # into "evaluate against the stock 13 controls", verdict `ready`,
+            # exit 0. With `catalog-ssdf-1.2`, a file of that name and `.yaml`
+            # may be the user's own catalog too.
+            if expects_bundled and not Path(spelling).exists():
                 return resolved
             logger.warning(
                 "Control catalog %r was not found on disk; falling back to the "
@@ -155,9 +164,6 @@ def _read_catalog(path: Path) -> bytes:
     return read_artifact(path, "application/yaml")[1]
 
 
-_DEFAULT_CATALOG_NAME = "catalog.yaml"
-
-
 @cache
 def default_catalog() -> list[ControlDefinition]:
     """Return the control catalog bundled with the package (cached)."""
@@ -191,10 +197,10 @@ def catalog_with_provenance(
     asking about the file.
     """
     if path is None:
-        resource = files("evidence_collector.controls.data").joinpath(_DEFAULT_CATALOG_NAME)
+        resource = files("evidence_collector.controls.data").joinpath(DEFAULT_CATALOG_NAME)
         with as_file(resource) as resolved:
             raw = Path(resolved).read_bytes()
-        origin, name = "builtin", _DEFAULT_CATALOG_NAME
+        origin, name = "builtin", DEFAULT_CATALOG_NAME
     else:
         resolved = _coerce_path(path)
         raw = _read_catalog(resolved)
