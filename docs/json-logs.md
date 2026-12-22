@@ -45,7 +45,7 @@ example `FileNotFoundError` or `JSONDecodeError`.
 
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
-| `vex_emitted` | `vex` | The OpenVEX document was written | `bundle`, `output`, `statements`, `consumed`, `skipped`, `policy` |
+| `vex_emitted` | `vex` | The OpenVEX document was written | `bundle`, `output`, `statements`, `consumed`, `applied`, `skipped`, `rejected`, `policy` |
 | `vex_failed` | `vex` | Exits `3`. Load failure, or a `--consume` source disagrees with the bundle under `--policy fail` (no file is written). | `bundle`, `reason`; `error_type` for a load failure; `policy` for a merge conflict |
 | `statement_emitted` | `statement` | The in-toto Statement was written | `bundle`, `statement`, `envelope`, `predicate_type`, `predicate_type_name` |
 | `statement_failed` | `statement` | Unknown `--predicate-type`, or load failure. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
@@ -59,6 +59,10 @@ example `FileNotFoundError` or `JSONDecodeError`.
 | `enrich_skipped` | `enrich` | Neither `--epss-feed` nor `--kev-feed` was given; the bundle is left unchanged | `reason`, `bundle` |
 | `enrich_reports_left_alone` | `enrich` | `report.md` or `summary.html` in the output directory belong to the input bundle and were not regenerated; write `--output` to another directory to get new ones | `reason` |
 | `enrich_failed` | `enrich` | Load failure, an unknown recorded risk mode, or a feed that could not be used. Exits `3`. | `reason`; `bundle` and `error_type` for a load failure; `bundle` for the risk mode; `feed` and `feed_kind` for a feed |
+
+In `vex_emitted`, `consumed` counts the consumed statements about this release
+and `applied` those of them that are in the document. `skipped` counts the
+statements about other products, and `rejected` those that cannot be used.
 
 In `enrich_completed`, `distinct_cves`, `cves_in_kev` and `cves_without_epss`
 count each CVE once, however many evidence records have it. `cves_without_epss`

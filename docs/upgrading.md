@@ -86,6 +86,39 @@ digests that `verify` and `statement` compute do not change.
   still accepted, and the last value is still the one used. It now logs a
   warning that names the key.
 
+### `vex`
+
+A published VEX document is a claim about a product, and some of these claims
+had no source. The `@id` of a document changes with its content.
+
+- `not_affected` no longer gets `vulnerable_code_not_in_execute_path` when nobody
+  said so. The statement has the justification of its source, or the text of the
+  source in `impact_statement`, or `The source gives no justification.` This
+  covers `--consume`, an analysis inside the SBOM and a waiver, whose text was
+  already in `impact_statement`.
+- The justification of a CSAF document is read from its `flags`. It was ignored,
+  and Red Hat's `vulnerable_code_not_present` became
+  `vulnerable_code_not_in_execute_path`.
+- A consumed `affected` statement has an `action_statement`, which OpenVEX
+  requires.
+- The notes of a CSAF statement have the threat its source gives for that
+  product. They had the first threat of the vulnerability, even when it was
+  about other products.
+- CSAF `recommended` is `fixed`. It was `affected`, and it names the versions
+  that have the fix. A version that is also in another list, such as
+  `known_affected`, keeps the status of that list.
+- An OpenVEX statement with the CVE id only in `aliases` is used, and so is a
+  CycloneDX one with the CVE id only in `references`. All the statements of
+  `govulncheck` were dropped.
+- `status_notes` has the name of the consumed file and not its path, so the
+  document no longer depends on the folder the command ran in.
+- The console names the consumed statements that cannot be used, and
+  `vex_emitted` counts them in `rejected`. The new `applied` says how many of
+  the `consumed` ones are in the document. With `--policy first-wins` the
+  console said they were merged when they were not.
+- A CSAF vulnerability can give more statements than before, one for each
+  reason, so `skipped` can be higher.
+
 ### `evaluate` and `bundle`
 
 - An evidence file with the same record twice, for example two `collect`

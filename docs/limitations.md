@@ -592,6 +592,11 @@ not care which you choose.
 
 - `sdlc-evidence vex --consume <file>` merges external VEX
   (OpenVEX, CycloneDX VEX, CSAF) into the bundle-derived statements.
+- A statement is matched by CVE id. When the source names the vulnerability in
+  another way, as `govulncheck` does, the CVE ids come from OpenVEX's `aliases`
+  or CycloneDX's `references`. A statement with no CVE id at all, or with a
+  status OpenVEX does not have, cannot be used. The console names it and
+  `vex_emitted` counts it in `rejected`.
 - The merger **does not validate** that the consumed VEX file was
   signed or that the source is authentic. Pipelines that need that
   guarantee must verify signatures before piping the file into
@@ -617,16 +622,29 @@ not care which you choose.
   the release by purl, CPE, URN (such as a CycloneDX BOM-Link) or
   absolute IRI instead. CycloneDX bom-refs are resolved to the purl or
   CPE of the component they point at, with the component's `version`
-  added to a versionless purl. A CSAF vulnerability yields one statement per status, naming the
-  products of every bucket that maps to it. Statements
+  added to a versionless purl. A CSAF vulnerability yields one statement
+  for the products that share a status and the reason for it. Statements
   that name no release product, including those that name no product at
   all, are skipped and listed in a warning. Matching on the CVE id alone
   let a VEX for an unrelated package silence a CVE the release carries.
-- CycloneDX justifications are translated into the five OpenVEX
-  justifications (the original is kept in `status_notes`); an unknown
-  justification falls back to `vulnerable_code_not_in_execute_path`.
+- The document never gives a reason its source did not give. OpenVEX asks for
+  one with `not_affected`: the justification of the source, or its text in
+  `impact_statement`. CycloneDX justifications are translated into the five
+  OpenVEX ones, with the original in `status_notes`, and CSAF `flags` already
+  use them. When there is no such justification, the text comes from OpenVEX's
+  `impact_statement`, CycloneDX's `detail` or the CSAF threat of category
+  `impact`, and without any text the statement says
+  `The source gives no justification.` The same holds for `affected`, which
+  needs an `action_statement`: it comes from OpenVEX, from CycloneDX's
+  `recommendation`, `workaround` or `response`, or from the first CSAF
+  remediation of the product.
+- `status_notes` has the name of the consumed file, without its folder.
 - Conflict policy (`first-wins`, `last-wins`, `fail`) decides what
-  happens when sources disagree. `fail` is the right choice when an
+  happens when sources disagree. The bundle is one of the sources, and
+  `under_investigation`, its statement for most CVEs, counts: `first-wins`
+  keeps it, and `fail` stops at a supplier that says anything else. The console
+  and the event say how many consumed statements are in the document (`applied`)
+  out of those about this release (`consumed`). `fail` is the right choice when an
   unexpected disagreement is itself a finding. Under `fail` a conflict
   exits `3` and writes no document, the same code and event (`vex_failed`)
   as an unreadable bundle. Tell them apart by the event: a conflict carries
@@ -645,7 +663,9 @@ not care which you choose.
   touches a CVE; a waiver listed on a `met` control waived nothing; a
   control waived for a missing SBOM does not cover CVEs from a passing SCA
   scan. An applied waiver keeps its precedence over KEV and over CycloneDX
-  inline analysis. There is no per-CVE waiver field: waiving one CVE means
+  inline analysis. Its text is the `impact_statement`, with no
+  `justification`, because accepting a risk says nothing about where the code
+  is. There is no per-CVE waiver field: waiving one CVE means
   waiving the control its evidence feeds, for the whole release.
 - The output is reproducible. The clock is the bundle's `generated_at`,
   used for both `timestamp` and waiver validity, so a waiver that expired

@@ -9,7 +9,8 @@ implied by an :class:`EvidenceBundle`:
 * any CVE listed in CISA KEV (via the enrichment step) is upgraded to
   ``affected`` with an ``action_statement`` that points at the EPSS /
   KEV evidence in the bundle;
-* a CVE is emitted as ``not_affected`` only when a waiver actually
+* a CVE of the bundle is emitted as ``not_affected`` only when the SBOM's
+  own analysis says so, or when a waiver actually
   applies to it: the exception is in force for the bundle's application,
   release and clock, the engine recorded it on a control it names as
   ``waived`` (``exception_refs``), and the CVE is reported by evidence of a
@@ -43,6 +44,7 @@ import json
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 from uuid import NAMESPACE_URL, uuid5
@@ -77,11 +79,11 @@ STATUS_AFFECTED = "affected"
 STATUS_FIXED = "fixed"
 STATUS_UNDER_INVESTIGATION = "under_investigation"
 
-# Allowed justification values for status `not_affected`. We only use one
-# here (`vulnerable_code_not_in_execute_path`) when the waiver does not
-# carry a specific reason; consumers can override by setting
-# `justification` directly on the exception scope in future schemas.
-DEFAULT_NOT_AFFECTED_JUSTIFICATION = "vulnerable_code_not_in_execute_path"
+# OpenVEX asks for a reason with `not_affected` and for an action with
+# `affected`. A source that gives neither is quoted as giving neither: anything
+# more specific would be a claim nobody made.
+NO_JUSTIFICATION_GIVEN = "The source gives no justification."
+NO_ACTION_GIVEN = "The source gives no action."
 
 # The five justifications OpenVEX 0.2.0 defines for ``not_affected``.
 OPENVEX_JUSTIFICATIONS = frozenset(
@@ -111,9 +113,8 @@ _CYCLONEDX_STATE_TO_OPENVEX: dict[str, str] = {
 # Map CycloneDX ``analysis.justification`` to an OpenVEX justification.
 # OpenVEX only defines five values, all for ``not_affected``; the
 # CycloneDX vocabulary is wider, so several CycloneDX values fall into
-# the same OpenVEX bucket. When CycloneDX justification has no OpenVEX
-# equivalent we fall back to the default and keep the CycloneDX text in
-# ``status_notes`` for transparency.
+# the same OpenVEX bucket. A CycloneDX justification with no OpenVEX
+# equivalent is kept in ``status_notes``.
 _CYCLONEDX_JUSTIFICATION_TO_OPENVEX: dict[str, str] = {
     "code_not_present": "vulnerable_code_not_present",
     "code_not_reachable": "vulnerable_code_not_in_execute_path",
@@ -299,7 +300,11 @@ def _statement_from_inline_analysis(
             if isinstance(justification_raw, str)
             else None
         )
-        statement["justification"] = openvex_justification or DEFAULT_NOT_AFFECTED_JUSTIFICATION
+        if openvex_justification:
+            statement["justification"] = openvex_justification
+        else:
+            text = detail_raw.strip() if isinstance(detail_raw, str) else ""
+            statement["impact_statement"] = text or NO_JUSTIFICATION_GIVEN
         if isinstance(justification_raw, str) and openvex_justification is None:
             notes_parts.append(f"cyclonedx_justification={justification_raw}")
     elif openvex_status == STATUS_AFFECTED:
@@ -345,7 +350,6 @@ def build_openvex(bundle: EvidenceBundle, *, now: datetime | None = None) -> dic
                     "vulnerability": {"name": cve_id},
                     "products": [{"@id": product_id}],
                     "status": STATUS_NOT_AFFECTED,
-                    "justification": DEFAULT_NOT_AFFECTED_JUSTIFICATION,
                     "impact_statement": waiver.justification,
                     "status_notes": (
                         f"Waived under exception {waiver.exception_id} approved by "
@@ -397,14 +401,14 @@ def build_openvex(bundle: EvidenceBundle, *, now: datetime | None = None) -> dic
     }
 
 
-def _openvex_justification(stmt: VexStatement) -> tuple[str, str | None]:
-    """Return an OpenVEX justification and, when it was translated, the original."""
+def _openvex_justification(stmt: VexStatement) -> str | None:
+    """The OpenVEX justification that says what the source says, if there is one."""
     raw = stmt.justification
     if raw in OPENVEX_JUSTIFICATIONS:
-        return raw, None
-    if raw and stmt.source_shape == "cyclonedx-vex" and raw in _CYCLONEDX_JUSTIFICATION_TO_OPENVEX:
-        return _CYCLONEDX_JUSTIFICATION_TO_OPENVEX[raw], raw
-    return DEFAULT_NOT_AFFECTED_JUSTIFICATION, raw
+        return raw
+    if raw and stmt.source_shape == "cyclonedx-vex":
+        return _CYCLONEDX_JUSTIFICATION_TO_OPENVEX.get(raw)
+    return None
 
 
 def _purl_parts(identifier: str) -> tuple[str, str | None]:
@@ -474,15 +478,22 @@ def _statement_from_consumed(cve_id: str, product_id: str, stmt: VexStatement) -
     }
     notes: list[str] = []
     if stmt.status == STATUS_NOT_AFFECTED:
-        justification, original = _openvex_justification(stmt)
-        out["justification"] = justification
-        if original:
-            notes.append(f"source justification={original}")
+        justification = _openvex_justification(stmt)
+        if justification:
+            out["justification"] = justification
+        if stmt.impact_statement or not justification:
+            out["impact_statement"] = stmt.impact_statement or NO_JUSTIFICATION_GIVEN
+        if stmt.justification and stmt.justification != justification:
+            notes.append(f"source justification={stmt.justification}")
+    elif stmt.status == STATUS_AFFECTED:
+        out["action_statement"] = stmt.action_statement or NO_ACTION_GIVEN
     if stmt.source_shape:
         notes.append(f"source={stmt.source_shape}")
     if stmt.source_path:
-        notes.append(f"path={stmt.source_path}")
-    if stmt.detail:
+        # The name only: the folder is of the machine that ran the command, and
+        # the document's id is derived from this text.
+        notes.append(f"path={Path(stmt.source_path).name}")
+    if stmt.detail and stmt.detail != out.get("impact_statement"):
         notes.append(stmt.detail)
     if notes:
         out["status_notes"] = "; ".join(notes)
@@ -497,6 +508,7 @@ def merge_consumed_vex(
     policy: MergeConflictPolicy = MergeConflictPolicy.LAST_WINS,
     products: Iterable[str] = (),
     skipped: list[VexStatement] | None = None,
+    applied: list[VexStatement] | None = None,
 ) -> dict[str, Any]:
     """Merge ``consumed`` VEX statements into a bundle-derived OpenVEX document.
 
@@ -505,7 +517,8 @@ def merge_consumed_vex(
     release's real identifiers, such as its published purl). A statement about
     any other product is set aside in ``skipped`` instead of being matched on
     the CVE id alone, which let a VEX for an unrelated package silence a CVE
-    the release itself carries.
+    the release itself carries. ``applied`` receives the statements that are in
+    the merged document, one per CVE at most.
 
     Conflict policy semantics:
 
@@ -531,6 +544,7 @@ def merge_consumed_vex(
     # document; with several documents, `--product CSAFPID-0001` would match
     # unrelated products that reuse the token. Only purls and CPEs then count.
     local_ids = len({stmt.source_path for stmt in consumed}) <= 1
+    in_document: dict[str, VexStatement] = {}
     for stmt in consumed:
         if not _names_release(stmt.products, release_products, local_ids=local_ids):
             if skipped is not None:
@@ -539,25 +553,24 @@ def merge_consumed_vex(
         cve_id = stmt.cve_id.upper()
         new_statement = _statement_from_consumed(cve_id, product_id, stmt)
         existing = by_cve.get(cve_id)
-        if existing is None:
-            by_cve[cve_id] = new_statement
-            continue
-        existing_status = existing.get("status")
-        if existing_status == stmt.status:
-            # Agreement: keep the consumed statement so source attribution
-            # makes it into the merged output.
-            by_cve[cve_id] = new_statement
-            continue
-        if policy == MergeConflictPolicy.FAIL:
-            raise VexMergeConflictError(
-                f"VEX conflict for {cve_id}: bundle says {existing_status}, "
-                f"consumed source says {stmt.status} "
-                f"({stmt.source_shape or 'unknown'} / {stmt.source_path or 'inline'})."
-            )
-        if policy == MergeConflictPolicy.LAST_WINS:
-            by_cve[cve_id] = new_statement
-        # FIRST_WINS: keep ``existing`` untouched.
+        # On agreement the consumed statement stays, so that its source is in
+        # the merged document.
+        if existing is not None and existing.get("status") != stmt.status:
+            if policy == MergeConflictPolicy.FAIL:
+                other = in_document.get(cve_id)
+                raise VexMergeConflictError(
+                    f"VEX conflict for {cve_id}: "
+                    f"{other.source_path if other else 'bundle'} says {existing.get('status')}, "
+                    f"consumed source says {stmt.status} "
+                    f"({stmt.source_shape or 'unknown'} / {stmt.source_path or 'inline'})."
+                )
+            if policy == MergeConflictPolicy.FIRST_WINS:
+                continue
+        by_cve[cve_id] = new_statement
+        in_document[cve_id] = stmt
 
+    if applied is not None:
+        applied.extend(in_document.values())
     bundle_document["statements"] = [by_cve[k] for k in sorted(by_cve.keys())]
     # The content changed, so the content-derived id must follow it.
     bundle_document["@id"] = _vex_id(
