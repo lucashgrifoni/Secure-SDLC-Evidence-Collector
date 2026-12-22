@@ -23,9 +23,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from evidence_collector.intelligence._feeds import MALFORMED_FEED
+from evidence_collector.intelligence._feeds import MALFORMED_FEED, read_feed
 
 logger = logging.getLogger(__name__)
+
+# The catalog of 2026-12-18 is 2 MB.
+_MAX_MB = 25
 
 
 @dataclass(frozen=True)
@@ -102,7 +105,7 @@ def load_kev_feed(path: Path) -> KevFeed:
     if not path.is_file():
         return KevFeed(feed_date=None, records={})
     try:
-        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        raw = json.loads(read_feed(path, _MAX_MB).decode("utf-8-sig"))
     # The guard covered two of the ways a file can be malformed, and the
     # docstring above promises to tolerate all of them. A corrupted download
     # raised `UnicodeDecodeError`, `RecursionError` or a bare `ValueError`

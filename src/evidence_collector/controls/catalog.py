@@ -18,7 +18,7 @@ import yaml
 from pydantic import TypeAdapter
 
 from evidence_collector.domain.models import CatalogRef, ControlDefinition
-from evidence_collector.parsers._common import safe_load_yaml
+from evidence_collector.parsers._common import read_artifact, safe_load_yaml
 
 
 def bundled_catalog_names() -> list[str]:
@@ -143,8 +143,12 @@ def _parse_catalog(content: str, source: str) -> list[ControlDefinition]:
 def load_catalog(path: str | Path) -> list[ControlDefinition]:
     """Load and validate a control catalog from the given filesystem path."""
     resolved = _coerce_path(path)
-    content = resolved.read_text(encoding="utf-8")
-    return _parse_catalog(content, str(resolved))
+    return _parse_catalog(_read_catalog(resolved).decode("utf-8"), str(resolved))
+
+
+def _read_catalog(path: Path) -> bytes:
+    """The bytes of a catalog file, up to the limit every evidence file has."""
+    return read_artifact(path, "application/yaml")[1]
 
 
 _DEFAULT_CATALOG_NAME = "catalog.yaml"
@@ -190,7 +194,7 @@ def catalog_with_provenance(
         origin, name = "builtin", _DEFAULT_CATALOG_NAME
     else:
         resolved = _coerce_path(path)
-        raw = resolved.read_bytes()
+        raw = _read_catalog(resolved)
         # A packaged catalog stays `builtin` even when it is reached by path,
         # because what a reader needs to know is whether the controls are the
         # shipped ones — not how the operator spelled the argument.

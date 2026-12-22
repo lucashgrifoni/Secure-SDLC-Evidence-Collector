@@ -399,7 +399,10 @@ context, CR26 source versions, catalog changes and output-lock recovery.
 
 ## 9 · Performance envelope
 
-- Individual artifact hard cap: **25 MB**.
+- Individual artifact hard cap: **25 MB**. A control catalog and a CISA KEV
+  feed have the same cap, and an EPSS feed has 50 MB once decompressed.
+  `bundle.json` and the file that `collect` writes have none: they hold many
+  artifacts, so they can be larger than any of them.
 - No concurrency inside a single `run`; a 100-artifact bundle is
   processed serially. Benchmarks on the sample and lab fixtures finish
   under 2 s; releases with hundreds of SARIF files will take longer.
@@ -536,6 +539,13 @@ not care which you choose.
   `top_risk_cves`, and carried forward when `--kev-feed` is not given.
   `vex` reads them, so a KEV CVE that has no EPSS score, or drops out of
   the top list on an EPSS-only refresh, is still emitted as `affected`.
+- A CVE that the EPSS feed has no record of is not a CVE with a low score.
+  `enrich` prints how many there are and names the first five, and
+  `enrich_completed` has the count in `cves_without_epss`. The bundle does not
+  carry it yet: such a CVE is only absent from `top_risk_cves`.
+- Prefer the `.csv.gz` that FIRST publishes: a cut one is refused. A plain CSV
+  has no end marker. One cut in the middle of a line gets a warning, and one cut
+  between two lines looks complete, so check `cves_without_epss`.
 - Under `--profile cra-2026`, `global_exploitation_signal` is
   `unavailable` whenever KEV or EPSS was not consulted and neither gives
   a positive signal.

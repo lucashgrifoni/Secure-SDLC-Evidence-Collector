@@ -42,7 +42,8 @@ We practice coordinated disclosure:
 The tool is designed with the same rules it enforces on others:
 
 - no hardcoded secrets; tokens read from the environment only,
-- 25 MB safety cap per ingested artifact,
+- 25 MB safety cap per ingested artifact, control catalog and CISA KEV feed, and
+  50 MB for an EPSS feed once decompressed,
 - SHA-256 integrity hash recorded for every ingested file,
 - strict Pydantic schema (`extra='forbid'`) on every canonical type,
 - XML parsing via `defusedxml` (no external entity resolution),

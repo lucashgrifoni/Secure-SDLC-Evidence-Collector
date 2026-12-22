@@ -73,6 +73,7 @@ itself.
 | Threat                            | Mitigation                                                                                                                |
 |-----------------------------------|---------------------------------------------------------------------------------------------------------------------------|
 | **DoS via huge file** (zip-bomb-style SARIF/SBOM/JUnit) | 25 MB cap per artifact (`MAX_INPUT_BYTES` in `_common.py`); enforced before parsing.                                      |
+| **DoS via decompression** (a small `.csv.gz` that expands to gigabytes) | An EPSS feed is read up to 50 MB of decompressed content and refused past it (`read_feed` in `intelligence/_feeds.py`). A CISA KEV feed and a control catalog stop at 25 MB. No other input is decompressed. |
 | **XML external entity / billion laughs** | All XML parsing goes through `defusedxml.ElementTree`. The stdlib `ElementTree` is imported only for typing.              |
 | **Malicious YAML deserialization** | `SafeLoader` exclusively (via `safe_load_yaml` in `_common.py`); never the full or unsafe loaders.                                                      |
 | **YAML alias expansion / billion laughs** | Every YAML read (attestations, waivers, `--catalog`) goes through `safe_load_yaml`, which refuses a document whose aliases would grow it by more than `MAX_YAML_ALIAS_EXPANSION` (1,000,000 nodes plus scalar characters) and any recursive alias, as a parse error. The on-disk cap alone cannot see this: a 421-byte file expanded to a 34.6 MB bundle. |
