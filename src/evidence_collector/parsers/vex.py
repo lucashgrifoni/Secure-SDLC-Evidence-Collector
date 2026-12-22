@@ -12,8 +12,7 @@ discriminating top-level keys:
   exploitability decisions.
 * **CSAF** — ``$schema`` references CSAF or a top-level ``document``
   with ``category == "csaf_vex"``. Statements come from
-  ``vulnerabilities[*].product_status`` (``known_affected`` /
-  ``known_not_affected`` / ``fixed`` / ``under_investigation``).
+  ``vulnerabilities[*].product_status``.
 
 SPDX VEX is deferred (low industry adoption) and not scheduled.
 
@@ -21,9 +20,8 @@ Normalization rules (canonical OpenVEX vocabulary):
 
 * CycloneDX ``state`` → OpenVEX status via the same map used by the
   inline-analysis path in ``exporters.vex``.
-* CSAF ``known_affected`` → ``affected``, ``known_not_affected`` →
-  ``not_affected``, ``fixed`` → ``fixed``, ``under_investigation`` →
-  ``under_investigation``.
+* Each of the eight CSAF ``product_status`` keys → the OpenVEX status in
+  ``_CSAF_PRODUCT_STATUS_TO_OPENVEX``.
 
 The parser is pure: zero IO outside of ``ensure_file`` / ``load_json``.
 """
@@ -64,10 +62,11 @@ _CSAF_PRODUCT_STATUS_TO_OPENVEX: dict[str, str] = {
     "known_affected": "affected",
     "first_affected": "affected",
     "last_affected": "affected",
-    "recommended": "affected",
     "known_not_affected": "not_affected",
     "first_fixed": "fixed",
     "fixed": "fixed",
+    # The versions that have the fix and that the vendor recommends (3.2.3.9).
+    "recommended": "fixed",
     "under_investigation": "under_investigation",
 }
 
@@ -86,6 +85,10 @@ class VexStatement:
     # ref or CSAF product id). The merger applies a statement only to the
     # release it names; an empty tuple means the source named no product.
     products: tuple[str, ...] = ()
+    # Why the product is `not_affected`, and what to do when it is `affected`,
+    # in the words of the source.
+    impact_statement: str | None = None
+    action_statement: str | None = None
 
 
 def _detect_shape(data: dict[str, Any]) -> VexShape:
@@ -110,32 +113,50 @@ def _detect_shape(data: dict[str, Any]) -> VexShape:
     )
 
 
-def _normalise_cve(value: Any) -> str | None:
-    """Extract a CVE id from a raw string or vulnerability dict.
-
-    OpenVEX puts the CVE in ``vulnerability.name``; CycloneDX puts it
-    in ``vulnerabilities[*].id``; CSAF puts it in ``vulnerabilities[*].cve``.
-    All three are accepted here.
-    """
-    if isinstance(value, dict):
-        for key in ("name", "id", "cve"):
-            inner = value.get(key)
-            if isinstance(inner, str):
-                match = _CVE_PATTERN.search(inner)
-                if match is not None:
-                    return match.group(0).upper()
-        return None
-    if isinstance(value, str):
-        match = _CVE_PATTERN.search(value)
-        if match is not None:
-            return match.group(0).upper()
-    return None
-
-
 def _strings(values: Any) -> list[str]:
     if not isinstance(values, list):
         return []
     return [v.strip() for v in values if isinstance(v, str) and v.strip()]
+
+
+def _text(value: Any) -> str | None:
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def _quoted(value: Any) -> str:
+    """Text of the document as a message can carry it: short, with control characters escaped."""
+    return repr(str(value)[:80])
+
+
+def _cve_ids(vulnerability: Any) -> list[str]:
+    """The CVE ids a statement is about.
+
+    OpenVEX names the vulnerability in ``name``, CycloneDX in ``id`` and CSAF in
+    ``cve``. When that name is not a CVE, the CVE ids are among the other names:
+    ``aliases`` in OpenVEX (govulncheck writes them only there) and
+    ``references`` in CycloneDX.
+    """
+    if not isinstance(vulnerability, dict):
+        vulnerability = {"name": vulnerability}
+    names = _strings([vulnerability.get(key) for key in ("name", "id", "cve")])
+    aliases = _strings(vulnerability.get("aliases"))
+    references = vulnerability.get("references")
+    if isinstance(references, list):
+        aliases += _strings([r.get("id") for r in references if isinstance(r, dict)])
+    for candidates in (names, aliases):
+        matches = [match for name in candidates if (match := _CVE_PATTERN.search(name))]
+        if matches:
+            return list(dict.fromkeys(match.group(0).upper() for match in matches))
+    return []
+
+
+def _no_cve_id(vulnerability: Any) -> str:
+    """The rejection of a statement about ``vulnerability``, named as the source names it."""
+    name = vulnerability
+    if isinstance(vulnerability, dict):
+        keys = ("name", "id", "title", "@id")
+        name = next(iter(_strings([vulnerability.get(key) for key in keys])), "a vulnerability")
+    return f"{_quoted(name)} has no CVE id"
 
 
 def _openvex_products(entry: dict[str, Any]) -> tuple[str, ...]:
@@ -194,38 +215,35 @@ def _csaf_identities(data: dict[str, Any]) -> dict[str, list[str]]:
     return identities
 
 
-def _parse_openvex(data: dict[str, Any]) -> list[VexStatement]:
+def _parse_openvex(data: dict[str, Any], rejected: list[str]) -> list[VexStatement]:
     statements_raw = data.get("statements")
     if not isinstance(statements_raw, list):
         return []
     out: list[VexStatement] = []
     for entry in statements_raw:
         if not isinstance(entry, dict):
+            rejected.append(_no_cve_id(entry))
             continue
-        cve_id = _normalise_cve(entry.get("vulnerability"))
-        if cve_id is None:
-            continue
+        cve_ids = _cve_ids(entry.get("vulnerability"))
         status = entry.get("status")
-        # A list or dict status is unhashable and raised TypeError on the set
-        # lookup; it is an unknown status like any other and is skipped.
-        if not isinstance(status, str) or status not in OPENVEX_STATUSES:
-            continue
-        justification_raw = entry.get("justification")
-        out.append(
-            VexStatement(
-                cve_id=cve_id,
-                status=str(status),
-                justification=(
-                    str(justification_raw) if isinstance(justification_raw, str) else None
-                ),
-                detail=(
-                    str(entry.get("status_notes"))
-                    if isinstance(entry.get("status_notes"), str)
-                    else None
-                ),
-                products=_openvex_products(entry),
+        if not cve_ids:
+            rejected.append(_no_cve_id(entry.get("vulnerability")))
+        # A list or dict status is unhashable, so the type is checked first.
+        elif not isinstance(status, str) or status not in OPENVEX_STATUSES:
+            rejected.append(f"{', '.join(cve_ids)} has the unknown status {_quoted(status)}")
+        else:
+            out.extend(
+                VexStatement(
+                    cve_id=cve_id,
+                    status=status,
+                    justification=_text(entry.get("justification")),
+                    impact_statement=_text(entry.get("impact_statement")),
+                    action_statement=_text(entry.get("action_statement")),
+                    detail=_text(entry.get("status_notes")),
+                    products=_openvex_products(entry),
+                )
+                for cve_id in cve_ids
             )
-        )
     return out
 
 
@@ -337,29 +355,34 @@ def _cyclonedx_affected_refs(
     ]
 
 
-def _parse_cyclonedx_vex(data: dict[str, Any]) -> list[VexStatement]:
+def _cyclonedx_action(vulnerability: dict[str, Any], analysis: dict[str, Any]) -> str | None:
+    """What the source says to do: its advice, or else the response codes of the analysis."""
+    advice = _text(vulnerability.get("recommendation")) or _text(vulnerability.get("workaround"))
+    responses = _strings(analysis.get("response"))
+    return advice or (f"CycloneDX response: {', '.join(responses)}" if responses else None)
+
+
+def _parse_cyclonedx_vex(data: dict[str, Any], rejected: list[str]) -> list[VexStatement]:
     vulns = data.get("vulnerabilities")
     if not isinstance(vulns, list):
         return []
     out: list[VexStatement] = []
     identities = _cyclonedx_identities(data)
     for vuln in vulns:
-        if not isinstance(vuln, dict):
+        analysis = vuln.get("analysis") if isinstance(vuln, dict) else None
+        # A vulnerability without an analysis state takes no position on anything.
+        if not isinstance(analysis, dict) or analysis.get("state") is None:
             continue
-        cve_id = _normalise_cve(vuln)
-        if cve_id is None:
+        cve_ids = _cve_ids(vuln)
+        if not cve_ids:
+            rejected.append(_no_cve_id(vuln))
             continue
-        analysis = vuln.get("analysis")
-        if not isinstance(analysis, dict):
-            continue
-        state_raw = analysis.get("state")
-        if not isinstance(state_raw, str):
-            continue
-        status = _CDX_STATE_TO_OPENVEX.get(state_raw)
+        state = analysis["state"]
+        status = _CDX_STATE_TO_OPENVEX.get(state) if isinstance(state, str) else None
         if status is None:
+            rejected.append(f"{', '.join(cve_ids)} has the unknown status {_quoted(state)}")
             continue
-        justification_raw = analysis.get("justification")
-        detail_raw = analysis.get("detail")
+        detail = _text(analysis.get("detail"))
         affects = vuln.get("affects")
         refs = [
             ref
@@ -367,88 +390,136 @@ def _parse_cyclonedx_vex(data: dict[str, Any]) -> list[VexStatement]:
             if isinstance(a, dict)
             for ref in _cyclonedx_affected_refs(a, status, identities)
         ]
-        out.append(
+        out.extend(
             VexStatement(
                 cve_id=cve_id,
                 status=status,
-                justification=(
-                    str(justification_raw) if isinstance(justification_raw, str) else None
-                ),
-                detail=str(detail_raw) if isinstance(detail_raw, str) else None,
+                justification=_text(analysis.get("justification")),
+                impact_statement=detail if status == "not_affected" else None,
+                action_statement=_cyclonedx_action(vuln, analysis),
+                detail=detail,
                 products=tuple(dict.fromkeys(refs)),
             )
+            for cve_id in cve_ids
         )
     return out
 
 
-def _parse_csaf(data: dict[str, Any]) -> list[VexStatement]:
+def _csaf_groups(data: dict[str, Any]) -> dict[str, list[str]]:
+    """The product ids of each CSAF product group."""
+    tree = data.get("product_tree")
+    groups = tree.get("product_groups") if isinstance(tree, dict) else None
+    return {
+        group["group_id"]: _strings(group.get("product_ids"))
+        for group in (groups if isinstance(groups, list) else [])
+        if isinstance(group, dict) and isinstance(group.get("group_id"), str)
+    }
+
+
+def _csaf_texts(
+    entries: Any, key: str, groups: dict[str, list[str]], category: str | None = None
+) -> dict[str | None, str]:
+    """The first ``key`` text of the flags, threats or remediations that names each product.
+
+    An entry that names no product is about all of them. It is stored under
+    ``None``, and nothing after it can be the first for any product.
+    """
+    texts: dict[str | None, str] = {}
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or (category and entry.get("category") != category):
+            continue
+        text = _text(entry.get(key))
+        if text is None:
+            continue
+        if "product_ids" not in entry and "group_ids" not in entry:
+            texts[None] = text
+            break
+        products = _strings(entry.get("product_ids"))
+        for group in _strings(entry.get("group_ids")):
+            products += groups.get(group, [])
+        for product in products:
+            texts.setdefault(product, text)
+    return texts
+
+
+def _parse_csaf(data: dict[str, Any], rejected: list[str]) -> list[VexStatement]:
     vulns = data.get("vulnerabilities")
     if not isinstance(vulns, list):
         return []
     out: list[VexStatement] = []
     identities = _csaf_identities(data)
+    groups = _csaf_groups(data)
     for vuln in vulns:
-        if not isinstance(vuln, dict):
-            continue
-        cve_id = _normalise_cve(vuln.get("cve")) or _normalise_cve(vuln)
-        if cve_id is None:
+        cve_ids = _cve_ids(vuln)
+        if not isinstance(vuln, dict) or not cve_ids:
+            rejected.append(_no_cve_id(vuln))
             continue
         product_status = vuln.get("product_status")
-        if not isinstance(product_status, dict):
-            continue
-        # One statement per OpenVEX status, each naming the products of every
-        # CSAF bucket that maps to it: `known_affected: [a]` beside
-        # `first_affected: [b]` marks both a and b affected.
-        ids_by_status: dict[str, list[str]] = {}
-        for csaf_key, openvex_status in _CSAF_PRODUCT_STATUS_TO_OPENVEX.items():
-            if csaf_key in product_status:
-                ids_by_status.setdefault(openvex_status, []).extend(
-                    _strings(product_status.get(csaf_key))
-                )
-        if not ids_by_status:
-            continue
-        # Threats / impact text travels into ``detail`` so reviewers
-        # keep the CSAF rationale visible after merge.
-        threats = vuln.get("threats")
-        detail = None
-        if isinstance(threats, list) and threats:
-            first = threats[0]
-            if isinstance(first, dict):
-                t = first.get("details")
-                if isinstance(t, str):
-                    detail = t
-        for status, product_ids in ids_by_status.items():
-            products = list(product_ids)
-            for pid in product_ids:
-                products.extend(identities.get(pid, []))
-            out.append(
+        buckets = product_status if isinstance(product_status, dict) else {}
+        named = {status: _strings(ids) for status, ids in buckets.items()}
+        unknown = [status for status in named if status not in _CSAF_PRODUCT_STATUS_TO_OPENVEX]
+        rejected.extend(
+            f"{', '.join(cve_ids)} has the unknown status {_quoted(status)}" for status in unknown
+        )
+        if not any(named.values()):
+            rejected.append(f"{', '.join(cve_ids)} names no product")
+
+        flags = _csaf_texts(vuln.get("flags"), "label", groups)
+        impacts = _csaf_texts(vuln.get("threats"), "details", groups, category="impact")
+        actions = _csaf_texts(vuln.get("remediations"), "details", groups)
+        details = _csaf_texts(vuln.get("threats"), "details", groups)
+        # One statement for the products that share a status and its reason:
+        # `known_affected: [a]` beside `first_affected: [b]` marks both affected.
+        products: dict[tuple[str, str | None, str | None, str | None, str | None], list[str]] = {}
+        for csaf_key, status in _CSAF_PRODUCT_STATUS_TO_OPENVEX.items():
+            for pid in named.get(csaf_key, []):
+                flag = flags.get(pid, flags.get(None)) if status == "not_affected" else None
+                # Next to a flag, the impact is often only a severity.
+                impact = impacts.get(pid, impacts.get(None)) if flag is None else None
+                action = actions.get(pid, actions.get(None)) if status == "affected" else None
+                detail = details.get(pid, details.get(None))
+                products.setdefault((status, flag, impact, action, detail), []).append(pid)
+        for (status, flag, impact, action, detail), pids in products.items():
+            identifiers = pids + [name for pid in pids for name in identities.get(pid, [])]
+            out.extend(
                 VexStatement(
                     cve_id=cve_id,
                     status=status,
-                    justification=None,
+                    justification=flag,
+                    impact_statement=impact,
+                    action_statement=action,
                     detail=detail,
-                    products=tuple(dict.fromkeys(products)),
+                    products=tuple(dict.fromkeys(identifiers)),
                 )
+                for cve_id in cve_ids
             )
     return out
 
 
-def parse_vex(path: str | Path) -> list[VexStatement]:
+def parse_vex(path: str | Path, rejected: list[str] | None = None) -> list[VexStatement]:
     """Parse a VEX document into the canonical list of statements.
 
     The detected shape and the source path are stamped on every
     statement so the merger can attribute the verdict back to its
     origin when emitting a merged OpenVEX document.
+
+    ``rejected`` receives one line for each statement that cannot be used, and
+    one when the document has no statement at all.
     """
     resolved = ensure_file(path)
     data = load_json(resolved)
     shape = _detect_shape(data)
+    unusable: list[str] = []
     if shape == "openvex":
-        statements = _parse_openvex(data)
+        statements = _parse_openvex(data, unusable)
     elif shape == "cyclonedx-vex":
-        statements = _parse_cyclonedx_vex(data)
+        statements = _parse_cyclonedx_vex(data, unusable)
     else:
-        statements = _parse_csaf(data)
+        statements = _parse_csaf(data, unusable)
+    if not statements and not unusable:
+        unusable.append("it has no VEX statement")
+    if rejected is not None:
+        rejected.extend(unusable)
     for stmt in statements:
         stmt.source_shape = shape
         stmt.source_path = str(resolved)

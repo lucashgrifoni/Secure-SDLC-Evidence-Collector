@@ -10,6 +10,7 @@ without reverse-engineering the bundle.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
 
@@ -29,6 +30,15 @@ from evidence_collector.exporters.vex import (
     merge_consumed_vex,
 )
 from evidence_collector.parsers.vex import VexStatement, parse_vex
+
+
+def _first(limit: int, items: Sequence[str]) -> str:
+    more = f" and {len(items) - limit} more" if len(items) > limit else ""
+    return ", ".join(items[:limit]) + more
+
+
+def _products(statement: VexStatement) -> str:
+    return _first(3, statement.products) or "no product"
 
 
 def register(app: typer.Typer) -> None:
@@ -102,10 +112,14 @@ def register(app: typer.Typer) -> None:
 
         consumed_count = 0
         skipped: list[VexStatement] = []
+        applied: list[VexStatement] = []
+        rejected: list[str] = []
         if consume:
             consumed_statements = []
             for path in consume:
-                consumed_statements.extend(parse_vex(path))
+                unusable: list[str] = []
+                consumed_statements.extend(parse_vex(path, unusable))
+                rejected.extend(f"{path.name}: {reason}" for reason in unusable)
             try:
                 document = merge_consumed_vex(
                     document,
@@ -114,6 +128,7 @@ def register(app: typer.Typer) -> None:
                     policy=MergeConflictPolicy(policy),
                     products=product or (),
                     skipped=skipped,
+                    applied=applied,
                 )
             except VexMergeConflictError as exc:
                 report_error(
@@ -126,16 +141,19 @@ def register(app: typer.Typer) -> None:
                 raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
             consumed_count = len(consumed_statements) - len(skipped)
             if skipped and not is_json_logs():
-                listed = ", ".join(
-                    f"{s.cve_id} ({', '.join(s.products) or 'no product'})" for s in skipped[:5]
-                )
-                more = f" and {len(skipped) - 5} more" if len(skipped) > 5 else ""
+                listed = _first(5, [f"{s.cve_id} ({_products(s)})" for s in skipped])
                 # The identifiers come from the consumed file: escaped, so
                 # `[/x]` in one cannot raise MarkupError and abort the write.
                 console.print(
                     f"[status.warn]Skipped {len(skipped)} consumed statement(s) that name no "
-                    f"product of this release:[/status.warn] {escape(listed)}{more}. Pass "
+                    f"product of this release:[/status.warn] {escape(listed)}. Pass "
                     "--product with the release's purl to apply them."
+                )
+            if rejected and not is_json_logs():
+                console.print(
+                    "[status.warn]Not used from the consumed VEX:[/status.warn] "
+                    + escape(_first(5, rejected)),
+                    soft_wrap=True,
                 )
 
         write_atomic(output, json.dumps(document, indent=2, sort_keys=False))
@@ -148,16 +166,19 @@ def register(app: typer.Typer) -> None:
                 output=str(output),
                 statements=len(statements),
                 consumed=consumed_count,
+                applied=len(applied),
                 skipped=len(skipped),
+                rejected=len(rejected),
                 policy=policy,
             )
         else:
+            merged = (
+                str(consumed_count)
+                if len(applied) == consumed_count
+                else f"{len(applied)} of {consumed_count}"
+            )
             console.print(
                 f"[output]OpenVEX[/output] · {len(statements)} statement(s)"
-                + (
-                    f" (merged {consumed_count} consumed, policy={policy})"
-                    if consumed_count
-                    else ""
-                )
+                + (f" (merged {merged} consumed, policy={policy})" if consumed_count else "")
                 + f" → {output}"
             )
