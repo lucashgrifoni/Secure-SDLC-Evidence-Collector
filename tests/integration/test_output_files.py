@@ -390,8 +390,10 @@ def _long_folder(tmp_path: Path, length: int) -> Path:
     try:
         (folder / ("x" * 40)).touch()
     except OSError:
-        return folder
-    pytest.skip("long paths are on in this Windows")
+        pass
+    else:
+        pytest.skip("long paths are on in this Windows")
+    return folder
 
 
 def _run_into(cli: Cli, folder: Path) -> tuple[int, str]:
