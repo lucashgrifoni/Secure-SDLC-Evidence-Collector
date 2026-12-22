@@ -122,7 +122,7 @@ observe metadata (which repos we're reading). We accept this.
 
 | Threat                                | Mitigation                                                                                                                  |
 |---------------------------------------|-----------------------------------------------------------------------------------------------------------------------------|
-| **Catalog override that disables critical controls** | `--catalog` fully replaces the default catalog by design (ADR-0005); the operator explicitly opted in. The bundle records the catalog source so an auditor can review it. |
+| **Catalog override that disables critical controls** | `--catalog` fully replaces the default catalog by design (ADR-0005); the operator explicitly opted in. The bundle records the origin, name and digest of the catalog, and the console names a catalog that is not the default. |
 | **Waiver abuse** (perpetual exception) | Exceptions have an end (`expires_at`) and expired waivers do not apply. Justifications under 10 chars are rejected at the Pydantic layer to discourage rubber-stamp text. Residual: nothing limits the window, and a waiver with no `scope` covers every application and release. The console, the events and the reports point out a waiver that has no scope or lasts more than 92 days, and the release manager decides. |
 | **Score manipulation via duplicate evidence** | Evidence is normalized and deduplicated by SHA-256; duplicate paths producing the same hash count once.                     |
 
@@ -177,9 +177,9 @@ Residual risk: an operator who runs the FastAPI surface bound to `0.0.0.0` on a 
    we do not enforce it inside the collector.
 4. **Catalog substitution attack.** An attacker with write access to
    the repo can change the override YAML to weaken controls. The
-   bundle records the catalog source path so post-hoc detection is
-   possible, but pre-hoc enforcement (e.g. signed catalogs) is not
-   in 1.x.
+   bundle records the origin, name and digest of the catalog, so it can
+   be detected afterwards, but nothing prevents it beforehand (signed
+   catalogs, for example).
 
 These are tracked in [`docs/MATURITY_ROADMAP.md`](./docs/MATURITY_ROADMAP.md)
 under the appropriate tier and revisited at each major version.
