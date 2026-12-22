@@ -79,7 +79,8 @@ evidence does not claim an environment nobody asserted.
 - `--strict-inputs` — exit `3` and write nothing when an input is not evidence
   for this release: a file no parser recognises, a file or directory that
   cannot be read, or a file made for another commit. On `run`, `collect` and
-  `evaluate`; pass it to both commands of the `collect` and `evaluate` flow.
+  `evaluate`. `evaluate` also stops on what `collect` wrote down about its own
+  inputs, so in the split flow the flag on `evaluate` covers both.
 
 ### GitHub integration (opt-in)
 

@@ -135,10 +135,9 @@ def test_collect_says_which_files_were_not_collected(
     assert result.exit_code == 0, result.output
     assert "matched no parser" in result.output
     assert "notes.txt" in result.output
-    assert sorted(json.loads(envelope.read_text(encoding="utf-8"))) == [
-        "collection_errors",
-        "evidence",
-    ]
+    written = json.loads(envelope.read_text(encoding="utf-8"))
+    assert sorted(written) == ["collection_errors", "evidence", "ignored_files"]
+    assert written["ignored_files"] == [(artifacts / "notes.txt").as_posix()]
 
 
 def test_a_long_list_is_cut_short(tmp_path: Path, sample_release_root: Path) -> None:

@@ -76,7 +76,11 @@ changes without it. What changes for everyone:
   commit than `--commit-sha` is reported. Its evidence gets a longer `summary`
   and two metadata keys, `declared_commits` and `release_commit_match`, so a
   bundle that holds one has a new structural digest. Files that name the release
-  commit, or none, keep their exact record.
+  commit, or none, keep their exact record. A Trivy report of another commit
+  that has no findings gives no evidence, so it is listed in `collection_errors`.
+- The file that `collect` writes has a new key, `ignored_files`, with the files
+  that matched no parser. `evaluate` lists them too, and accepts files without
+  the key.
 - Files in `--attestations-dir` and `--exceptions-dir` that are not `.yaml`,
   `.yml` or `.json` are listed among the files that matched no parser, except a
   README. They were skipped without a word. The console line no longer says

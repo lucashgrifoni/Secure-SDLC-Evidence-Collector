@@ -3,7 +3,8 @@
 Some formats record the commit they describe: SARIF
 (``versionControlProvenance``, which GitHub adds to every analysis it returns),
 Trivy's native JSON (``Metadata.Commit``) and SLSA provenance (the source
-commit among its dependencies). A scan of last month's commit read exactly like
+commit among its dependencies), also when a package registry or the GitHub API
+returns it inside a list. A scan of last month's commit read exactly like
 a scan of the release. The record now says which commit the file names, and the
 run warns about it. The status and the verdict stay as they are: ``evaluate``
 lowers a ``ready`` verdict for evidence *collected* for another release, and
@@ -12,9 +13,11 @@ doing the same here would change the verdict of input accepted today.
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +25,7 @@ import pytest
 from typer.testing import CliRunner
 
 from evidence_collector.cli.main import app
-from evidence_collector.collectors.local import LocalArtifactCollector
+from evidence_collector.collectors.local import LocalArtifactCollector, LocalCollectionReport
 from evidence_collector.domain.models import NormalizedEvidence, ReleaseContext
 
 _REAL = Path(__file__).resolve().parents[1] / "fixtures" / "real"
@@ -91,25 +94,71 @@ def _provenance_v02(material: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-_FILES: dict[str, tuple[str, dict[str, Any], str]] = {
-    "sarif": ("trivy.sarif", _sarif(), _SARIF_COMMIT),
-    "trivy-json": ("trivy.json", _trivy(), _TRIVY_COMMIT),
-    "provenance-v1": ("provenance.json", _provenance(), _SOURCE_COMMIT),
+def _github_attestations(statement: dict[str, Any]) -> dict[str, Any]:
+    """What GitHub's attestations API returns: Sigstore bundles in a list."""
+    payload = base64.b64encode(json.dumps(statement).encode()).decode()
+    envelope = {"payloadType": "application/vnd.in-toto+json", "payload": payload, "signatures": []}
+    return {"attestations": [{"bundle": {"dsseEnvelope": envelope}}]}
+
+
+def _pypi_provenance(statement: dict[str, Any]) -> dict[str, Any]:
+    """What PyPI's Integrity API returns (PEP 740), with provenance next to the publication."""
+    publication = {
+        "predicateType": "https://docs.pypi.org/attestations/publish/v1",
+        "predicate": None,
+    }
+    envelopes = [
+        {"statement": base64.b64encode(json.dumps(s).encode()).decode(), "signature": ""}
+        for s in (publication, statement)
+    ]
+    attestations = [{"version": 1, "envelope": envelope} for envelope in envelopes]
+    return {"version": 1, "attestation_bundles": [{"attestations": attestations}]}
+
+
+def _replacing(document: dict[str, Any], commit: str) -> Callable[[str], dict[str, Any]]:
+    text = json.dumps(document)
+    return lambda other: json.loads(text.replace(commit, other))
+
+
+_V1 = _replacing(_provenance(), _SOURCE_COMMIT)
+
+# File name, the document for a given commit, and the commit it names as captured.
+_FILES: dict[str, tuple[str, Callable[[str], dict[str, Any]], str]] = {
+    "sarif": ("trivy.sarif", _replacing(_sarif(), _SARIF_COMMIT), _SARIF_COMMIT),
+    "trivy-json": ("trivy.json", _replacing(_trivy(), _TRIVY_COMMIT), _TRIVY_COMMIT),
+    "provenance-v1": ("provenance.json", _V1, _SOURCE_COMMIT),
     "provenance-v0.2": (
         "provenance.json",
-        _provenance_v02(
-            {"uri": "git+https://github.com/acme/demo@v1", "digest": {"sha1": _SOURCE_COMMIT}}
+        _replacing(
+            _provenance_v02(
+                {"uri": "git+https://github.com/acme/demo@v1", "digest": {"sha1": _SOURCE_COMMIT}}
+            ),
+            _SOURCE_COMMIT,
         ),
+        _SOURCE_COMMIT,
+    ),
+    "github-attestations": (
+        "attestations.json",
+        lambda commit: _github_attestations(_V1(commit)),
+        _SOURCE_COMMIT,
+    ),
+    "pypi-provenance": (
+        "pypi.json",
+        lambda commit: _pypi_provenance(_V1(commit)),
         _SOURCE_COMMIT,
     ),
 }
 
 
-def _collect(folder: Path, document: Any, commit: str, name: str) -> list[NormalizedEvidence]:
+def _report(folder: Path, document: Any, commit: str, name: str) -> LocalCollectionReport:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / name).write_text(json.dumps(document), encoding="utf-8")
     release = ReleaseContext(release_id="2026.04.10", commit_sha=commit)
-    report = LocalArtifactCollector(release, artifacts_dirs=[folder]).collect()
+    return LocalArtifactCollector(release, artifacts_dirs=[folder]).collect()
+
+
+def _collect(folder: Path, document: Any, commit: str, name: str) -> list[NormalizedEvidence]:
+    report = _report(folder, document, commit, name)
     assert report.errors == []
     assert report.ignored == []
     return report.evidence
@@ -119,7 +168,7 @@ def _collect(folder: Path, document: Any, commit: str, name: str) -> list[Normal
 def test_the_record_names_the_commit_the_file_was_made_for(kind: str, tmp_path: Path) -> None:
     name, document, declared = _FILES[kind]
 
-    (evidence,) = _collect(tmp_path / "a", document, _RELEASE_COMMIT, name)
+    (evidence,) = _collect(tmp_path / "a", document(declared), _RELEASE_COMMIT, name)
 
     assert evidence.metadata["declared_commits"] == [declared]
     assert evidence.metadata["release_commit_match"] is False
@@ -136,10 +185,9 @@ def test_a_file_made_for_the_release_commit_keeps_its_exact_record(
 ) -> None:
     """The release can name its commit in short form, as `git log --oneline` prints it."""
     name, document, declared = _FILES[kind]
-    undeclared = json.loads(json.dumps(document).replace(declared, ""))
 
-    (evidence,) = _collect(tmp_path / "a", document, declared[:length], name)
-    (plain,) = _collect(tmp_path / "b", undeclared, declared[:length], name)
+    (evidence,) = _collect(tmp_path / "a", document(declared), declared[:length], name)
+    (plain,) = _collect(tmp_path / "b", document(""), declared[:length], name)
 
     assert evidence.metadata == plain.metadata
     assert evidence.summary == plain.summary
@@ -149,8 +197,8 @@ def test_a_file_made_for_the_release_commit_keeps_its_exact_record(
 def test_another_commit_changes_neither_status_nor_confidence(kind: str, tmp_path: Path) -> None:
     name, document, declared = _FILES[kind]
 
-    (other,) = _collect(tmp_path / "a", document, _RELEASE_COMMIT, name)
-    (same,) = _collect(tmp_path / "b", document, declared, name)
+    (other,) = _collect(tmp_path / "a", document(declared), _RELEASE_COMMIT, name)
+    (same,) = _collect(tmp_path / "b", document(declared), declared, name)
 
     assert (other.status, other.confidence) == (same.status, same.confidence)
     assert other.commit_sha == _RELEASE_COMMIT
@@ -206,6 +254,52 @@ def test_a_revision_that_is_not_a_commit_is_left_alone(value: Any, tmp_path: Pat
     (evidence,) = _collect(tmp_path, document, _RELEASE_COMMIT, "trivy.sarif")
 
     assert evidence.metadata == {}
+
+
+def _clean_trivy(commit: str, shape: str) -> dict[str, Any]:
+    """A report with no finding: Trivy leaves ``Results`` out, or lists what it scanned."""
+    document: dict[str, Any] = _replacing(_trivy(), _TRIVY_COMMIT)(commit)
+    results = document.pop("Results")
+    if shape == "clean targets":
+        document["Results"] = [{**results[0], "Misconfigurations": []}]
+    return document
+
+
+@pytest.mark.parametrize("shape", ["no results", "clean targets"])
+def test_a_clean_trivy_report_of_another_commit_is_a_collection_error(
+    shape: str, tmp_path: Path
+) -> None:
+    """It gives no evidence, so there is no record to name the commit in."""
+    report = _report(tmp_path, _clean_trivy(_TRIVY_COMMIT, shape), _RELEASE_COMMIT, "trivy.json")
+
+    assert report.evidence == []
+    assert [(e.path.name, e.reason) for e in report.errors] == [
+        (
+            "trivy.json",
+            f"No findings, so no evidence, and made for commit {_TRIVY_COMMIT}, "
+            f"not the release commit {_RELEASE_COMMIT}",
+        )
+    ]
+
+
+@pytest.mark.parametrize("shape", ["no results", "clean targets"])
+@pytest.mark.parametrize("commit", [_RELEASE_COMMIT, "", "not a commit"])
+def test_a_clean_trivy_report_of_this_commit_or_of_none_is_no_error(
+    commit: str, shape: str, tmp_path: Path
+) -> None:
+    report = _report(tmp_path, _clean_trivy(commit, shape), _RELEASE_COMMIT, "trivy.json")
+
+    assert (report.evidence, report.errors, report.ignored) == ([], [], [])
+
+
+def test_several_attestations_of_one_commit_name_it_once(tmp_path: Path) -> None:
+    document = _github_attestations(_V1(_SOURCE_COMMIT))
+    document["attestations"] *= 3
+
+    (evidence,) = _collect(tmp_path, document, _RELEASE_COMMIT, "attestations.json")
+
+    assert evidence.metadata["attestation_count"] == 3
+    assert evidence.metadata["declared_commits"] == [_SOURCE_COMMIT]
 
 
 @pytest.mark.parametrize("metadata", [None, "x", [], {}, {"Commit": None}, {"Commit": 7}])

@@ -106,7 +106,8 @@ def register(app: typer.Typer) -> None:
         # collection errors, so the documented `collect` -> `evaluate` split
         # dropped them at the boundary: the console warned, the file did not
         # record it, and the resulting bundle asserted `collection_errors: []`
-        # — a positive claim that nothing had failed to parse.
+        # — a positive claim that nothing had failed to parse. The ignored files
+        # are here for the same reason: `evaluate --strict-inputs` stops on them.
         #
         # `evaluate` still accepts a bare list, so files written by earlier
         # versions keep working.
@@ -116,6 +117,7 @@ def register(app: typer.Typer) -> None:
                 CollectionError.clipped(error.path.as_posix(), error.reason).model_dump()
                 for error in report.errors
             ],
+            "ignored_files": [path.as_posix() for path in report.ignored],
         }
         write_atomic(output_path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
         if is_json_logs():

@@ -45,6 +45,7 @@ from evidence_collector.normalizers import (
 )
 from evidence_collector.normalizers.engine import (
     is_unsupported_sarif_driver,
+    stale_clean_trivy_reason,
     unsupported_sarif_reason,
 )
 from evidence_collector.parsers import (
@@ -588,11 +589,14 @@ class LocalArtifactCollector:
             # ``Results[].Class`` and each becomes its own evidence.
             if _looks_like_trivy_json(file_path):
                 parsed_trivy = parse_trivy_json(file_path)
-                report.evidence.extend(
-                    normalize_trivy_json(
-                        parsed_trivy, self._release, artifact_root=self._artifact_root
-                    )
+                evidence = normalize_trivy_json(
+                    parsed_trivy, self._release, artifact_root=self._artifact_root
                 )
+                report.evidence.extend(evidence)
+                if not evidence and (
+                    reason := stale_clean_trivy_reason(parsed_trivy, self._release)
+                ):
+                    self._record_error(report, file_path, reason)
                 return
             # GitLab Security Report: typed by its `scan.type`, never by the
             # file name, as GitLab itself does. One report is one scan.

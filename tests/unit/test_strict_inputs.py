@@ -123,7 +123,19 @@ def _scan_of_another_commit(inputs: Path) -> list[str]:
     return []
 
 
+def _clean_scan_of_another_commit(inputs: Path) -> list[str]:
+    report = json.loads((_REAL / "trivy" / "git-repository.json").read_text(encoding="utf-8"))
+    del report["Results"]
+    (inputs / "artifacts" / "clean.json").write_text(json.dumps(report), encoding="utf-8")
+    return []
+
+
 _PROBLEMS: dict[str, tuple[Callable[[Path], list[str]], str, str]] = {
+    "clean scan of another commit": (
+        _clean_scan_of_another_commit,
+        "artifacts/clean.json",
+        "1 collection error",
+    ),
     "ignored": (_ignored_file, "artifacts/notes.txt", "1 file matched no parser"),
     "not an attestation": (
         _approval_as_pdf,
@@ -274,6 +286,57 @@ def test_evaluate_stops_on_what_collect_could_not_read(inputs: Path) -> None:
     assert _evaluate(inputs / "evidence.json").exit_code == 0
 
 
+def test_evaluate_stops_on_what_collect_ignored(inputs: Path) -> None:
+    """`collect` writes the list into the evidence file, so one flag is enough."""
+    _ignored_file(inputs)
+    assert _collect(inputs).exit_code == 0
+
+    result = _evaluate(inputs / "evidence.json", "--strict-inputs")
+
+    assert result.exit_code == 3, result.output
+    assert "notes.txt" in result.output
+    assert "--strict-inputs: 1 file matched no parser; no bundle was written" in result.output
+    assert not (inputs / "out").exists()
+
+
+def test_evaluate_lists_what_collect_ignored(inputs: Path) -> None:
+    _ignored_file(inputs)
+    assert _collect(inputs).exit_code == 0
+
+    result = _evaluate(inputs / "evidence.json", options=("--json-logs",))
+
+    assert result.exit_code == 0, result.output
+    ignored = [e for e in _events(result) if e["event"] == "artifact_ignored"]
+    assert [Path(e["path"]).as_posix() for e in ignored] == ["artifacts/notes.txt"]
+
+
+@pytest.mark.parametrize("version", ["4.3", "3.x"])
+def test_an_evidence_file_of_an_earlier_version_is_accepted(version: str, inputs: Path) -> None:
+    assert _collect(inputs).exit_code == 0
+    file = inputs / "evidence.json"
+    data = json.loads(file.read_text(encoding="utf-8"))
+    del data["ignored_files"]
+    file.write_text(json.dumps(data if version == "4.3" else data["evidence"]), encoding="utf-8")
+
+    result = _evaluate(file, "--strict-inputs")
+
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("value", ["artifacts/notes.txt", None, 7, [7], {"a": "b"}])
+def test_a_malformed_list_of_ignored_files_is_an_input_error(value: Any, inputs: Path) -> None:
+    assert _collect(inputs).exit_code == 0
+    file = inputs / "evidence.json"
+    data = json.loads(file.read_text(encoding="utf-8"))
+    file.write_text(json.dumps({**data, "ignored_files": value}), encoding="utf-8")
+
+    result = _evaluate(file)
+
+    assert result.exit_code == 3, result.output
+    assert "`ignored_files` must be a list of paths" in result.output
+    assert not (inputs / "out").exists()
+
+
 def test_evaluate_stops_on_a_scan_of_another_commit(inputs: Path) -> None:
     _scan_of_another_commit(inputs)
     assert _collect(inputs).exit_code == 0
@@ -363,6 +426,7 @@ def test_collect_without_a_source_says_so_and_still_writes_the_file(tmp_path: Pa
     assert json.loads(output.read_text(encoding="utf-8")) == {
         "evidence": [],
         "collection_errors": [],
+        "ignored_files": [],
     }
 
 

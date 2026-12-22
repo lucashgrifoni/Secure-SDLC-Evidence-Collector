@@ -39,12 +39,14 @@ from evidence_collector.scoring import (
 logger = logging.getLogger(__name__)
 
 
-def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[CollectionError]]:
-    """Return the evidence `collect` wrote to ``path`` and the inputs it could not read.
+def _read_evidence_file(
+    path: Path,
+) -> tuple[list[NormalizedEvidence], list[CollectionError], list[Path]]:
+    """Return what `collect` wrote to ``path``: evidence, collection errors, ignored files.
 
-    `collect` writes an object with both. A bare list is what earlier versions
-    wrote and is still accepted, but it can say nothing about failed inputs, so
-    a bundle built from one must not claim there were none.
+    `collect` writes an object with the three. A bare list is what earlier
+    versions wrote and is still accepted, but it can say nothing about failed
+    inputs, so a bundle built from one must not claim there were none.
     """
     if path.is_dir():
         raise IsADirectoryError(
@@ -52,7 +54,7 @@ def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[Coll
         )
     data = read_json(path)
     if not isinstance(data, dict):
-        return EVIDENCE_ADAPTER.validate_python(data), []
+        return EVIDENCE_ADAPTER.validate_python(data), [], []
     # Defaulting a missing key to an empty list turned `{}` or a typo into a
     # release verdict built from no evidence at all.
     if "evidence" not in data:
@@ -60,10 +62,11 @@ def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[Coll
             "the object has no `evidence` key; `collect --output` writes one, "
             "and a bare JSON list is also accepted"
         )
-    unknown = data.keys() - {"evidence", "collection_errors"}
+    unknown = data.keys() - {"evidence", "collection_errors", "ignored_files"}
     if unknown:
         logger.warning(
-            "%s: ignored the top-level key(s) %s. Only `evidence` and `collection_errors` are read.",
+            "%s: ignored the top-level key(s) %s. Only `evidence`, `collection_errors` and "
+            "`ignored_files` are read.",
             path,
             quote_keys(unknown),
         )
@@ -71,8 +74,14 @@ def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[Coll
         raw_errors = list(data.get("collection_errors", []))
     except TypeError:
         raise ValueError("`collection_errors` must be a list") from None
-    evidence = EVIDENCE_ADAPTER.validate_python(data["evidence"])
-    return evidence, [CollectionError.model_validate(entry) for entry in raw_errors]
+    ignored = data.get("ignored_files", [])
+    if not isinstance(ignored, list) or not all(isinstance(file, str) for file in ignored):
+        raise ValueError("`ignored_files` must be a list of paths")
+    return (
+        EVIDENCE_ADAPTER.validate_python(data["evidence"]),
+        [CollectionError.model_validate(entry) for entry in raw_errors],
+        [Path(file) for file in ignored],
+    )
 
 
 def evaluate(
@@ -116,7 +125,7 @@ def evaluate(
             f"--risk-mode must be 'off' or 'epss-weighted'; got '{risk_mode}'."
         )
     try:
-        evidence, collection_errors = _read_evidence_file(evidence_path)
+        evidence, collection_errors, ignored = _read_evidence_file(evidence_path)
         # The same artifact can reach the file twice, for example when the
         # output of two CI jobs is merged. `run` keeps one record; so does this.
         evidence, collisions = deduplicate_evidence(evidence)
@@ -137,7 +146,6 @@ def evaluate(
 
     exceptions = []
     waiver_errors: list[CollectionError] = []
-    ignored: list[Path] = []
     if exceptions_dir:
         # Reuse the collector rather than parsing waiver files here: it already
         # de-duplicates a waiver supplied through two directories, records an
@@ -152,7 +160,7 @@ def evaluate(
             CollectionError.clipped(error.path.as_posix(), error.reason)
             for error in waiver_report.errors
         ]
-        ignored = waiver_report.ignored
+        ignored += waiver_report.ignored
 
     bundle, _ = build_bundle(
         app_,

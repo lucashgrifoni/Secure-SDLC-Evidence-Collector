@@ -249,7 +249,8 @@ context, CR26 source versions, catalog changes and output-lock recovery.
 - A clean report, which Trivy writes without a `Results` key, produces no
   evidence, for the same reason. From 4.3.0 it is recognised as a Trivy
   report; up to 4.2.0 it was listed among the files that matched no
-  parser.
+  parser. A clean report of another commit than the release is a collection
+  error, because there is no evidence to record the commit in (see §26).
 - The dependency and `config` classes fail on a critical or high
   finding. From 4.3.0 the `secret` class fails on any finding, whatever
   its severity, because every entry is a detected secret; the counts keep
@@ -856,10 +857,12 @@ commit being released.
 A file can also say itself which commit it was made for. Three formats are
 compared with `--commit-sha`: SARIF (`versionControlProvenance`, which GitHub
 adds to the analyses it returns), Trivy JSON (`Metadata.Commit`, on a git
-repository) and SLSA provenance (the source commit among its dependencies). A
-mismatch is reported by `run`, `collect` and `evaluate`, and recorded in the
-`summary` and `metadata` of the evidence (`declared_commits`,
-`release_commit_match: false`). It is not a collection error, and it changes
-neither the status of the evidence nor the verdict. `--strict-inputs` refuses
-both cases with exit `3`. Every other format, and a file that names no commit,
-is taken as evidence for the release you state.
+repository) and SLSA provenance (the source commit among its dependencies),
+also when npm, PyPI or the GitHub API returns the provenance inside a list of
+attestations. A mismatch is reported by `run`, `collect` and `evaluate`, and
+recorded in the `summary` and `metadata` of the evidence (`declared_commits`,
+`release_commit_match: false`). It changes neither the status of the evidence
+nor the verdict, and it is not a collection error, except for a Trivy report
+with no findings, which gives no evidence. `--strict-inputs` refuses all of
+these with exit `3`. Every other format, and a file that names no commit, is
+taken as evidence for the release you state.
