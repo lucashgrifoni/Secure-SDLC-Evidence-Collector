@@ -18,20 +18,27 @@ from typing import IO, Any, Literal, cast
 
 from rich.markup import escape as _escape_markup
 
-_UNSAFE = re.compile(
-    # Control characters except the tab, line and paragraph separators, and the
-    # marks that override the direction of the text.
-    "[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]"
-    # The first character of `##[error]` and `##vso[...]`.
-    r"|#(?=#[a-z]*\[)",
-    re.IGNORECASE,
+# Control characters except the tab, line and paragraph separators, and the
+# marks that override the direction of the text.
+_UNSAFE = (
+    *range(0x00, 0x09),
+    *range(0x0A, 0x20),
+    *range(0x7F, 0xA0),
+    0x2028,
+    0x2029,
+    *range(0x202A, 0x202F),
+    *range(0x2066, 0x206A),
 )
+_SPELLED_OUT = {code: chr(code).encode("unicode_escape").decode("ascii") for code in _UNSAFE}
+_JSON_ESCAPES = {code: f"\\u{code:04x}" for code in _UNSAFE}
+# The first character of `##[error]` and `##vso[...]`.
+_COMMAND = re.compile(r"#(?=#[a-z]*\[)", re.IGNORECASE)
 _LINE_COMMAND = re.compile(r"^([^\S\n]*):(?=:)", re.MULTILINE)
 
 
 def plain(text: str) -> str:
     """``text`` on one line, with each unsafe character spelled out: ``\\x1b``, ``\\n``."""
-    return _UNSAFE.sub(_spelled_out, text)
+    return _COMMAND.sub(r"\\x23", text.translate(_SPELLED_OUT))
 
 
 def escape(text: str) -> str:
@@ -42,7 +49,7 @@ def escape(text: str) -> str:
 def json_line(payload: dict[str, object]) -> str:
     """``payload`` as one line of JSON: unsafe characters escaped, values unchanged."""
     line = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-    return _UNSAFE.sub(lambda match: f"\\u{ord(match[0]):04x}", line)
+    return _COMMAND.sub(r"\\u0023", line.translate(_JSON_ESCAPES))
 
 
 def guarded(name: Literal["stdout", "stderr"]) -> IO[str]:
@@ -64,8 +71,3 @@ class _GuardedStream:
 
     def write(self, text: str) -> None:
         getattr(sys, self._name).write(_LINE_COMMAND.sub(r"\1\\x3a", text))
-
-
-def _spelled_out(match: re.Match[str]) -> str:
-    char = match[0]
-    return r"\x23" if char == "#" else char.encode("unicode_escape").decode("ascii")

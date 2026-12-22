@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
 from evidence_collector.cli._text import escape, guarded, json_line, plain
+from tests.conftest import unsafe_characters
 
 
 @pytest.mark.parametrize(
@@ -26,6 +28,15 @@ from evidence_collector.cli._text import escape, guarded, json_line, plain
 def test_readable_text_is_shown_as_it_is(text: str) -> None:
     assert plain(text) == text
     assert escape(text) == text
+
+
+def test_every_unsafe_character_is_spelled_out_and_no_other() -> None:
+    every = "".join(map(chr, range(sys.maxunicode + 1)))
+
+    changed = {char for char in every if plain(char) != char}
+
+    assert changed == unsafe_characters(every)
+    assert unsafe_characters("".join(map(plain, changed))) == set()
 
 
 def test_markup_and_control_characters_are_both_escaped() -> None:

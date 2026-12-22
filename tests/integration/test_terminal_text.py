@@ -23,7 +23,7 @@ from evidence_collector.application.compare import compare_bundles
 from evidence_collector.cli._compare_view import render_compare_view
 from evidence_collector.cli._theme import install
 from evidence_collector.domain.models import EvidenceBundle
-from tests.conftest import Cli
+from tests.conftest import Cli, unsafe_characters
 
 pytestmark = pytest.mark.integration
 
@@ -48,7 +48,6 @@ _SHOWN = (
     r":error::E\x1b[2K\x1b[32mready\x9b0m\n::add-mask::x\r"
     r"\x23#[set-output name=s]\x23#vso[task.x]\u202egpj"
 )
-_CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 _COMMAND = re.compile(r"^\s*::[a-z-]+( |::)|##[a-z]*\[", re.MULTILINE | re.IGNORECASE)
 
 
@@ -64,7 +63,7 @@ def _run(*args: str | Path, columns: int = 1000) -> str:
 
 
 def _assert_neutral(output: str) -> None:
-    assert _CONTROL.findall(output) == []
+    assert unsafe_characters(output) <= {"\n"}
     assert _COMMAND.findall(output) == []
 
 
