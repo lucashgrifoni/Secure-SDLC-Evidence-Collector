@@ -147,6 +147,14 @@ had no source. The `@id` of a document changes with its content.
   produce a bundle that recorded no failure at all.
 - The `evaluate_failed` event also carries `evidence` and `error_type`.
 
+### `evaluate --verify-artifacts`
+
+The new option compares the artifacts with the hashes in the evidence. It is
+off by default, and without it `evaluate` reads no artifact, as before.
+
+`collect` prints one more line, the SHA-256 of the evidence file, and the
+`evidence_collected` event has it as `sha256`.
+
 ### EPSS and KEV feeds, and control catalogs
 
 `enrich` attaches the same intelligence and reaches the same verdict for the

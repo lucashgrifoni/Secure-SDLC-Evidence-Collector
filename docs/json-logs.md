@@ -35,7 +35,8 @@ written as `\uXXXX`, so a JSON parser gives back the text as it was.
 | `artifact_ignored` | `run`, `collect` | A file in an artifacts directory matched no parser | `path` |
 | `waiver_warning` | `run`, `evaluate` | A waiver to check. It waived a control of this release and covers every application and release or lasts more than 92 days, or it is in force for this release and names a control the catalog does not have. The verdict does not change. | `exception_id`, `control_id`, `warnings` (one text for each reason) |
 | `artifact_root_mismatch` | `run`, `collect`, `evaluate` | `--artifact-root` does not exist or does not contain an input directory, so absolute paths stay in the output | `artifact_root`, `root_exists`, `outside` |
-| `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output` |
+| `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output`, `sha256` (of that file) |
+| `artifacts_checked` | `evaluate` | `--verify-artifacts` was given. Each file that does not match is also a `collection_error`. | `evidence_count`, `mismatch_count` (files), `not_checked` (ids of the records with no file or no SHA-256 to compare) |
 | `run_failed` | `run` | `run` could not produce a bundle, for example no evidence source or no input directory that exists. Exits `3`. | `reason` |
 | `evaluate_failed` | `evaluate`, `bundle` | The evidence file is a directory, could not be read or validated, or holds two different records under one evidence id. Exits `3`. | `reason`, `evidence` (the path as given), `error_type` |
 

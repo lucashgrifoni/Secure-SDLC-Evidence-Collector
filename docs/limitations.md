@@ -882,3 +882,24 @@ the default `--fail-on not_ready` the run exits `0`. Carrying part of an
 evidence set forward can be deliberate, so the tool reports it instead of
 refusing it; pass `--fail-on conditional` when evidence must come from the
 commit being released.
+
+## 27 · `evaluate` trusts the records in the evidence file
+
+`evaluate` checks the shape of the evidence file, not who wrote it. Somebody
+who can edit the file between two CI jobs can turn a `failed` record into a
+`passed` one, and the bundle does not show it.
+
+To find an edited file, carry its SHA-256 from one job to the next by another
+way than the file itself, for example a job output, and compare it before
+`evaluate`. `collect` prints the value, and it is `sha256` in the
+`evidence_collected` event.
+
+`evaluate --verify-artifacts` answers a different question: whether the files
+that the evidence was collected from are still the same. An edited record keeps
+the path and the hash of its file, so this option does not find it. `collect`
+gives every record both. The records that `run` makes from `--pull-request` and
+`--workflow-run` have neither, so evidence taken from such a bundle has some
+that are listed and not compared.
+
+A job that has the artifacts can use `run`, which reads them itself and needs no
+evidence file.

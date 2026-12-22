@@ -132,11 +132,11 @@ def _release_anchor_drift(
     ]
 
 
-def _degrade_for_anchor_drift(summary: Summary) -> Summary:
-    """Degrade a ``ready`` verdict when evidence is anchored to another release.
+def _at_most_conditional(summary: Summary) -> Summary:
+    """Degrade a ``ready`` verdict whose evidence is of another commit or another file.
 
-    A `ready` verdict backed by another commit's evidence is the actual harm,
-    so the verdict is degraded as well as recorded. One-way only, mirroring
+    A `ready` verdict backed by such evidence is the actual harm, so the
+    verdict is degraded as well as recorded. One-way only, mirroring
     apply_risk_mode: never a promotion.
     """
     if summary.release_status is ReleaseStatus.READY:
@@ -177,7 +177,7 @@ def rederive_risk_verdict(bundle: EvidenceBundle) -> EvidenceBundle:
     )
     summary = apply_risk_mode(base, bundle.evidence, mode=mode, thresholds=thresholds)
     if _release_anchor_drift(bundle.release, bundle.evidence):
-        summary = _degrade_for_anchor_drift(summary)
+        summary = _at_most_conditional(summary)
     return bundle.model_copy(update={"summary": summary})
 
 
@@ -191,8 +191,13 @@ def build_bundle(
     risk_mode: RiskMode = RiskMode.OFF,
     risk_thresholds: RiskThresholds | None = None,
     collection_errors: list[CollectionError] | None = None,
+    artifact_errors: list[CollectionError] | None = None,
 ) -> tuple[EvidenceBundle, list[ControlDefinition]]:
-    """Build an EvidenceBundle from an already-normalized evidence set."""
+    """Build an EvidenceBundle from an already-normalized evidence set.
+
+    ``artifact_errors`` are recorded like ``collection_errors``, and a release
+    that has any is not ``ready``.
+    """
     # The instant the waivers are judged at and the one the bundle carries, so
     # that a report never calls a waiver expired that the verdict relied on.
     now = datetime.now(tz=UTC)
@@ -207,13 +212,17 @@ def build_bundle(
         now=now,
     )
     summary = build_summary(controls, evaluations, gaps)
+    if artifact_errors:
+        # Before the risk mode, which keeps this verdict as its base: `enrich`
+        # derives the verdict again from there and cannot compare the files.
+        summary = _at_most_conditional(summary)
     summary = apply_risk_mode(summary, evidence, mode=risk_mode, thresholds=risk_thresholds)
 
-    errors = list(collection_errors or [])
+    errors = [*(collection_errors or []), *(artifact_errors or [])]
     drift = _release_anchor_drift(release, evidence)
     if drift:
         errors.extend(drift)
-        summary = _degrade_for_anchor_drift(summary)
+        summary = _at_most_conditional(summary)
 
     bundle = EvidenceBundle(
         bundle_id=_default_bundle_id(application, release, now),

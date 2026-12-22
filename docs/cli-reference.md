@@ -141,9 +141,10 @@ default:
 
 `bundle` is a partial alias of `evaluate`: it always runs with `--fail-on
 not_ready` and does not accept `--owner-team`, `--exceptions-dir`,
-`--artifact-root`, `--risk-mode` or `--epss-percentile-threshold`, so waivers
-and the risk-weighted verdict cannot be applied through it. Passing any of
-those options exits `3`. Use `evaluate` when you need any of them.
+`--artifact-root`, `--risk-mode`, `--epss-percentile-threshold` or
+`--verify-artifacts`, so waivers and the risk-weighted verdict cannot be
+applied through it. Passing any of those options exits `3`. Use `evaluate`
+when you need any of them.
 
 Every other command reports a verdict but never encodes it in the exit status —
 `compare`, `controls`, `plugins`, `schema`, `oscal` and `doctor` exit `0` on
@@ -265,6 +266,14 @@ collected for an older build, for example) is recorded in `collection_errors`
 and lowers a `ready` verdict to `conditional`; it is not refused. Under the
 default `--fail-on not_ready` that run still exits `0`, so a pipeline that
 reuses evidence across commits should pass `--fail-on conditional`.
+
+`evaluate --verify-artifacts` compares each artifact with the SHA-256 that the
+evidence has for it, and a file that is missing or changed has the same effect:
+a collection error, and `conditional` instead of `ready`. Paths start at
+`--artifact-root`, or at the current directory; one that leaves it is reported
+too, and never opened. Pass the option with `--fail-on conditional` to stop the
+job. It does not find a record that was edited in the evidence file; for that,
+compare the SHA-256 that `collect` prints ([limitations §27](limitations.md)).
 
 Release status is **derived from the criticality of gaps**, never from the
 numeric score, so a cosmetic "high score" cannot override a missing
