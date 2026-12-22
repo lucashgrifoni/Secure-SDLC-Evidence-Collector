@@ -13,12 +13,12 @@ in [ADR-0008](./adr/0008-ai-evidence-types-and-provenance.md).
 ```bash
 # 1. Drop AI artifacts next to your existing scanner output.
 artifacts/
-├── trivy.sarif             # SCA (unchanged)
-├── sbom.cdx.json           # SBOM (unchanged)
-├── run.garak.jsonl         # prompt-injection probe results
-├── model.lm-eval.json      # lm-evaluation-harness output
-├── model-card.json         # HF or Google MCT model card
-└── dataset.croissant.json  # Croissant dataset metadata (training-data lineage)
+├── trivy.sarif                # SCA (unchanged)
+├── sbom.cdx.json              # SBOM (unchanged)
+├── garak.<run>.report.jsonl   # prompt-injection probe results
+├── model.lm-eval.json         # lm-evaluation-harness output
+├── model-card.json            # HF or Google MCT model card
+└── dataset.croissant.json     # Croissant dataset metadata (training-data lineage)
 
 # 2. Free-schema manifests go in as attestations.
 attestations/
@@ -74,17 +74,39 @@ Mapped control: `AI-MODEL-CARD` (SP 800-218A PO.1.2 N1, partial documentation su
 
 ### `prompt_injection_test_result`
 
-Output of **garak** (https://github.com/leondz/garak). The collector
-reads the JSON-Lines report with these entry kinds:
+Output of **garak** (https://github.com/NVIDIA/garak): the
+`garak.<run>.report.jsonl` it writes for each run. These records are read:
 
-- `init` — garak version, model under test
-- `digest` — per-probe attempts + hits (preferred when present)
-- `attempt` — per-attempt verdict (fallback for partial runs)
+- `start_run setup`: the model under test (`plugins.target_name` and
+  `plugins.target_type`)
+- `init`: the garak version
+- `eval`: what one detector concluded about one probe. Every evaluated output
+  that did not pass is a hit
+- `attempt`: the detector scores of one prompt, counted only for a probe and
+  detector that have no `eval` record. A score of 0.5 or more, garak's default
+  threshold, is a hit
+- `completion` and `digest`: the end of the run
 
-Pass / fail is decided by the parser: any probe with `hits > 0`
-fails the gate. The per-probe rollup travels in
-`evidence.metadata.probes` so the consumer can decide whether a
-single failing probe should block the release.
+`evidence.metadata.probes` has one row per probe with `attempts`, the outputs
+garak evaluated, and `hits`. When several detectors judged a probe, each number
+is the highest that any one of them reported.
+
+The evidence is:
+
+- `failed` when any probe has a hit
+- `invalid` when no probe has a hit but the report does not cover the whole
+  run: it has no `completion` or `digest` record, a line could not be read, or
+  a probe has no evaluated output (garak prints `SKIP` for it). The reasons are
+  in `metadata.incomplete`
+- `passed` otherwise
+
+Only `passed` satisfies the control. garak writes the `completion` record since
+0.9.0.14, so a report from an older version never passes. An unreadable line is
+also listed in `collection_errors`.
+
+`digest` records with `probe`, `attempts` and `hits`, and `attempt` records with
+`passed`, are the shape this page described up to 4.3. garak writes neither, but
+files converted to that shape are still read.
 
 File names recognised: `*.garak.json`, `*.garak.jsonl`,
 `*.report.jsonl`, `garak.json`, `garak.jsonl`.
@@ -275,7 +297,7 @@ specific schema.
 - NIST SP 800-218A — https://csrc.nist.gov/publications/detail/sp/800-218A/final
 - OWASP Top 10 for LLM Applications (2025) — https://genai.owasp.org/llm-top-10/
 - OWASP Top 10 for Agentic Applications (2026) — https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
-- garak — https://github.com/leondz/garak
+- garak — https://github.com/NVIDIA/garak
 - lm-evaluation-harness — https://github.com/EleutherAI/lm-evaluation-harness
 - Hugging Face model cards — https://huggingface.co/docs/hub/model-cards
 - Google Model Card Toolkit — https://github.com/tensorflow/model-card-toolkit

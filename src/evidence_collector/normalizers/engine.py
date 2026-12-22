@@ -1122,11 +1122,17 @@ def normalize_garak(
 ) -> NormalizedEvidence:
     """Build a ``prompt_injection_test_result`` evidence from a garak report.
 
-    Any non-zero hit count fails the gate; a clean run passes. The
-    per-probe rollup travels in ``metadata.probes`` so consumers can
-    decide whether a single failing probe should block the release.
+    Any hit fails the evidence. A report with no hit passes only when it is
+    complete; otherwise it is ``invalid``, like an unfinished Inspect run. The
+    per-probe rollup travels in ``metadata.probes`` so consumers can decide
+    whether a single failing probe should block the release.
     """
-    status = EvidenceStatus.FAILED if parsed.total_hits > 0 else EvidenceStatus.PASSED
+    if parsed.total_hits > 0:
+        status = EvidenceStatus.FAILED
+    elif parsed.incomplete:
+        status = EvidenceStatus.INVALID
+    else:
+        status = EvidenceStatus.PASSED
     metadata: dict[str, Any] = {
         "probes": [
             {"probe": p.probe, "attempts": p.attempts, "hits": p.hits} for p in parsed.probes
@@ -1138,6 +1144,13 @@ def normalize_garak(
         metadata["ai_model_id"] = parsed.model_id
     if parsed.model_provider:
         metadata["ai_model_provider"] = parsed.model_provider
+    summary = (
+        f"garak ran {parsed.total_attempts} prompt-injection attempts across "
+        f"{len(parsed.probes)} probe(s); {parsed.total_hits} hit(s)"
+    )
+    if parsed.incomplete:
+        metadata["incomplete"] = list(parsed.incomplete)
+        summary += f"; incomplete report: {'; '.join(parsed.incomplete)}"
     subject_ref = parsed.model_id or release.release_id
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
@@ -1149,16 +1162,13 @@ def normalize_garak(
         subject_type=SubjectType.AI_MODEL,
         subject_ref=subject_ref,
         status=status,
-        confidence=ConfidenceLevel.HIGH,
+        confidence=ConfidenceLevel.LOW if parsed.incomplete else ConfidenceLevel.HIGH,
         release_id=release.release_id,
         commit_sha=release.commit_sha,
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count=dict(parsed.findings_count),
-        summary=(
-            f"garak ran {parsed.total_attempts} prompt-injection attempts across "
-            f"{len(parsed.probes)} probe(s); {parsed.total_hits} hit(s)"
-        ),
+        summary=summary,
         metadata=metadata,
     )
 
