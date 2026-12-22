@@ -65,7 +65,8 @@ _CSAF_PRODUCT_STATUS_TO_OPENVEX: dict[str, str] = {
     "known_not_affected": "not_affected",
     "first_fixed": "fixed",
     "fixed": "fixed",
-    # The versions that have the fix and that the vendor recommends (3.2.3.9).
+    # A version that has the fix and that the vendor recommends (3.2.3.9),
+    # unless another key says something else about it: see `_parse_csaf`.
     "recommended": "fixed",
     "under_investigation": "under_investigation",
 }
@@ -442,6 +443,10 @@ def _csaf_texts(
     return texts
 
 
+def _text_for(product: str, texts: dict[str | None, str]) -> str | None:
+    return texts.get(product, texts.get(None))
+
+
 def _parse_csaf(data: dict[str, Any], rejected: list[str]) -> list[VexStatement]:
     vulns = data.get("vulnerabilities")
     if not isinstance(vulns, list):
@@ -463,6 +468,10 @@ def _parse_csaf(data: dict[str, Any], rejected: list[str]) -> list[VexStatement]
         )
         if not any(named.values()):
             rejected.append(f"{', '.join(cve_ids)} names no product")
+        # A vendor may recommend a version of any group, an affected one
+        # included (6.1.6). That version keeps the status of its group.
+        grouped = {pid for key, pids in named.items() if key != "recommended" for pid in pids}
+        named["recommended"] = [p for p in named.get("recommended", []) if p not in grouped]
 
         flags = _csaf_texts(vuln.get("flags"), "label", groups)
         impacts = _csaf_texts(vuln.get("threats"), "details", groups, category="impact")
@@ -473,12 +482,15 @@ def _parse_csaf(data: dict[str, Any], rejected: list[str]) -> list[VexStatement]
         products: dict[tuple[str, str | None, str | None, str | None, str | None], list[str]] = {}
         for csaf_key, status in _CSAF_PRODUCT_STATUS_TO_OPENVEX.items():
             for pid in named.get(csaf_key, []):
-                flag = flags.get(pid, flags.get(None)) if status == "not_affected" else None
-                # Next to a flag, the impact is often only a severity.
-                impact = impacts.get(pid, impacts.get(None)) if flag is None else None
-                action = actions.get(pid, actions.get(None)) if status == "affected" else None
-                detail = details.get(pid, details.get(None))
-                products.setdefault((status, flag, impact, action, detail), []).append(pid)
+                flag = impact = action = None
+                if status == "not_affected":
+                    flag = _text_for(pid, flags)
+                    # Next to a flag, the impact is often only a severity.
+                    impact = None if flag else _text_for(pid, impacts)
+                elif status == "affected":
+                    action = _text_for(pid, actions)
+                reason = (status, flag, impact, action, _text_for(pid, details))
+                products.setdefault(reason, []).append(pid)
         for (status, flag, impact, action, detail), pids in products.items():
             identifiers = pids + [name for pid in pids for name in identities.get(pid, [])]
             out.extend(

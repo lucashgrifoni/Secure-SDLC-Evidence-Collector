@@ -101,8 +101,12 @@ had no source. The `@id` of a document changes with its content.
   `vulnerable_code_not_in_execute_path`.
 - A consumed `affected` statement has an `action_statement`, which OpenVEX
   requires.
+- The notes of a CSAF statement have the threat its source gives for that
+  product. They had the first threat of the vulnerability, even when it was
+  about other products.
 - CSAF `recommended` is `fixed`. It was `affected`, and it names the versions
-  that have the fix.
+  that have the fix. A version that is also in another list, such as
+  `known_affected`, keeps the status of that list.
 - An OpenVEX statement with the CVE id only in `aliases` is used, and so is a
   CycloneDX one with the CVE id only in `references`. All the statements of
   `govulncheck` were dropped.

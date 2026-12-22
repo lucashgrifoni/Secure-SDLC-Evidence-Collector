@@ -205,6 +205,50 @@ def test_every_csaf_product_status_has_its_openvex_status(
     assert "source=csaf-vex" in statement["status_notes"]
 
 
+@pytest.mark.parametrize(
+    ("bucket", "status"),
+    [
+        ("known_affected", "affected"),
+        ("known_not_affected", "not_affected"),
+        ("fixed", "fixed"),
+        ("under_investigation", "under_investigation"),
+    ],
+)
+def test_a_recommended_version_keeps_the_status_of_its_group(
+    bucket: str, status: str, tmp_path: Path
+) -> None:
+    """CSAF 2.0, 6.1.6: a vendor may recommend a version "from any group", also an affected one."""
+    document = _csaf({bucket: ["ours"], "recommended": ["ours"]})
+
+    assert _merged(tmp_path, document)["status"] == status
+    statements = parse_vex(_write(tmp_path / "again.json", document))
+    assert [s.status for s in statements if "ours" in s.products] == [status]
+
+
+@pytest.mark.parametrize("bucket", ["known_affected", "fixed", "under_investigation"])
+def test_the_impact_a_csaf_source_describes_stays_in_the_notes(bucket: str, tmp_path: Path) -> None:
+    """OpenVEX has `impact_statement` for `not_affected` only."""
+    impact = "An attacker can read files of the service."
+    threats = [{"category": "impact", "details": impact, "product_ids": ["ours"]}]
+
+    statement = _merged(tmp_path, _csaf({bucket: ["ours"]}, threats=threats))
+
+    assert "impact_statement" not in statement
+    assert statement["status_notes"] == f"source=csaf-vex; path=supplier.json; {impact}"
+
+
+def test_a_csaf_threat_about_another_product_is_not_in_the_notes(tmp_path: Path) -> None:
+    threats = [
+        {"category": "impact", "details": "Removed before shipping.", "product_ids": ["other"]},
+        {"category": "exploit_status", "details": "Exploited.", "product_ids": ["ours"]},
+    ]
+    document = _csaf({"known_affected": ["ours"], "fixed": ["other"]}, threats=threats)
+
+    notes = _merged(tmp_path, document)["status_notes"]
+
+    assert notes == "source=csaf-vex; path=supplier.json; Exploited."
+
+
 # ---------------------------------------------------------------------------
 # Why a product is not affected
 # ---------------------------------------------------------------------------

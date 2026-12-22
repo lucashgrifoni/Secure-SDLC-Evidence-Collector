@@ -493,7 +493,7 @@ def _statement_from_consumed(cve_id: str, product_id: str, stmt: VexStatement) -
         # The name only: the folder is of the machine that ran the command, and
         # the document's id is derived from this text.
         notes.append(f"path={Path(stmt.source_path).name}")
-    if stmt.detail and stmt.detail != stmt.impact_statement:
+    if stmt.detail and stmt.detail != out.get("impact_statement"):
         notes.append(stmt.detail)
     if notes:
         out["status_notes"] = "; ".join(notes)
