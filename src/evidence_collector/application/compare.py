@@ -13,10 +13,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Re-exported: callers import `load_bundle` from this module as well.
-from evidence_collector.application.bundle_file import load_bundle as load_bundle
+from evidence_collector.application.bundle_file import load_bundle
 from evidence_collector.domain.enums import ControlEvaluationStatus, ReleaseStatus
 from evidence_collector.domain.models import CatalogRef, EvidenceBundle
+
+# `load_bundle` is defined in `bundle_file` and stays importable from here.
+__all__ = ["BundleComparison", "ControlDelta", "compare_bundles", "load_bundle"]
 
 
 @dataclass
