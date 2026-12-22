@@ -270,8 +270,9 @@ reuses evidence across commits should pass `--fail-on conditional`.
 `evaluate --verify-artifacts` compares each artifact with the SHA-256 that the
 evidence has for it, and a file that is missing or changed has the same effect:
 a collection error, and `conditional` instead of `ready`. Paths start at
-`--artifact-root`, or at the current directory; one that leaves it is reported
-too, and never opened. Pass the option with `--fail-on conditional` to stop the
+`--artifact-root`, or at the current directory; one that leaves it, such as
+`../report.json`, is reported too, and never opened. Links are followed, as
+`collect` follows them. Pass the option with `--fail-on conditional` to stop the
 job. It does not find a record that was edited in the evidence file; for that,
 compare the SHA-256 that `collect` prints ([limitations §27](limitations.md)).
 

@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 
+from evidence_collector.application.artifact_check import check_artifacts
 from evidence_collector.collectors.local import LocalArtifactCollector
 from evidence_collector.domain.models import ReleaseContext
 from evidence_collector.paths import redact_path_in, relative_to_root
@@ -173,6 +174,28 @@ def test_a_symlinked_artifacts_directory_is_still_stripped(tmp_path: Path) -> No
     assert not Path(raw.artifact_path).is_absolute()
     assert str(cache) not in raw.artifact_path
     assert str(tmp_path) not in raw.artifact_path
+
+
+def test_artifacts_collected_through_a_link_can_be_compared_through_it(tmp_path: Path) -> None:
+    """`evaluate --verify-artifacts` must not call an unchanged artifact of that layout wrong."""
+    repo, cache = tmp_path / "repo", tmp_path / "shared-cache"
+    repo.mkdir()
+    cache.mkdir()
+    (cache / "semgrep.sarif").write_text(_SARIF, encoding="utf-8")
+    if not _link_directory(repo / "artifacts", cache):
+        pytest.skip("this machine does not allow creating directory links")
+    evidence = (
+        LocalArtifactCollector(_release(), artifacts_dirs=[repo / "artifacts"], artifact_root=repo)
+        .collect()
+        .evidence
+    )
+
+    unchanged, _ = check_artifacts(evidence, repo)
+    (cache / "semgrep.sarif").write_text("{}", encoding="utf-8")
+    changed, _ = check_artifacts(evidence, repo)
+
+    assert unchanged == []
+    assert [error.path for error in changed] == ["artifacts/semgrep.sarif"]
 
 
 def test_a_link_does_not_publish_the_directory_name_it_hides(tmp_path: Path) -> None:

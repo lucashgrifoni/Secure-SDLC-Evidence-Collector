@@ -42,7 +42,8 @@ def _difference(recorded_path: str, digests: set[str], root: str) -> str | None:
     """Say why the file at ``recorded_path`` is not the one collected, or None if it is.
 
     The evidence can come from another job, so its paths are compared with
-    ``root`` as text, before anything on disk or on the network is touched.
+    ``root`` as text, before anything on disk or on the network is touched. A
+    link below ``root`` is followed, because `collect` reads through it too.
     """
     path = Path(os.path.abspath(os.path.join(root, recorded_path)))
     if not path.is_relative_to(root):
