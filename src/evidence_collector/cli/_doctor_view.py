@@ -11,10 +11,10 @@ from __future__ import annotations
 from typing import Final
 
 from rich.console import Console
-from rich.markup import escape
 
 from evidence_collector.cli._preflight import CheckResult
 from evidence_collector.cli._terminal import Glyphs, glyphs_for
+from evidence_collector.cli._text import escape
 
 INDENT_ITEM: Final[str] = "    "
 NAME_WIDTH: Final[int] = 19

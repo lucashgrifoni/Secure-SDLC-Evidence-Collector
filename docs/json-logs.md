@@ -14,7 +14,9 @@ path of every collection error, the file a command wrote. Changes to event
 names or keys are recorded in [upgrading](upgrading.md).
 
 Keys are sorted alphabetically in each line. A key listed below may be absent
-or `null` where the text says so.
+or `null` where the text says so. Control characters, and the first character of
+what a CI runner would execute inside a line (`##[error]`, `##vso[...]`), are
+written as `\uXXXX`, so a JSON parser gives back the text as it was.
 
 ## Every command
 

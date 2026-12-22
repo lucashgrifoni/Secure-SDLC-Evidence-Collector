@@ -18,6 +18,7 @@ import typer
 from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.exporters._atomic import write_atomic
 from evidence_collector.exporters.sarif_gaps import build_gap_sarif
 
@@ -60,7 +61,9 @@ def register(app: typer.Typer) -> None:
                 "sarif_emitted", bundle=str(bundle_path), output=str(output), results=results
             )
         else:
-            console.print(f"[output]SARIF[/output] · {results} unmet control(s) → {output}")
+            console.print(
+                f"[output]SARIF[/output] · {results} unmet control(s) → {escape(str(output))}"
+            )
 
 
 def _artifact_uri(bundle_path: Path) -> str:

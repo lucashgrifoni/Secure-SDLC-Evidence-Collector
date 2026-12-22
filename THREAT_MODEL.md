@@ -135,6 +135,7 @@ observe metadata (which repos we're reading). We accept this.
 | **Wheel/sdist tampering**             | Same cosign keyless flow; SLSA Build Level 3 in-toto provenance produced by `slsa-github-generator`.                        |
 | **Container image tampering**         | Image is signed with `cosign sign` keyless; SBOM is attached as a `cosign attest` predicate (CycloneDX type).               |
 | **Schema drift between collector and consumer** | `sdlc-evidence schema` exports the Pydantic-derived JSON Schema; CI re-validates the sample bundle against it on every run. |
+| **Escape sequences and CI commands in evidence text** | A waiver, a scanner report or a file name can hold a terminal escape sequence, or text such as `::error::` or `##vso[...]` that a CI runner executes. The console, the log lines and the JSON events spell out control characters and the first character of such a command (`cli/_text.py`). `bundle.json` keeps the original text. |
 
 ### 2.5 Tier 4 surfaces — FastAPI, plugins, OSCAL
 

@@ -9,6 +9,7 @@ from rich.table import Table
 
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 
 
 def register(app: typer.Typer) -> None:
@@ -45,7 +46,7 @@ def register(app: typer.Typer) -> None:
         table.add_column("Recommended evidence")
         for control in controls:
             table.add_row(
-                control.control_id,
+                escape(control.control_id),
                 control.framework.value,
                 control.criticality.value,
                 ", ".join(t.value for t in control.required_evidence_types) or "-",

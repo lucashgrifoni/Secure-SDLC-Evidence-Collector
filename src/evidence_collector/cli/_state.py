@@ -19,10 +19,12 @@ from typing import Final
 from pydantic import TypeAdapter
 from rich.console import Console
 
+from evidence_collector.cli._text import guarded
 from evidence_collector.cli._theme import install
 from evidence_collector.domain.models import NormalizedEvidence
 
-console: Final[Console] = install(Console())
+# Without `emoji=False` Rich prints a key in place of `:key:`, in a path too.
+console: Final[Console] = install(Console(file=guarded("stdout"), emoji=False))
 
 EVIDENCE_ADAPTER: Final[TypeAdapter[list[NormalizedEvidence]]] = TypeAdapter(
     list[NormalizedEvidence]

@@ -221,7 +221,9 @@ usage errors included. The option goes before the command, as in
 `sdlc-evidence --json-logs run ...`, and so does `--verbose`. `--version` prints a `version` event; `--help` stays
 plain text, and so does the help printed by `sdlc-evidence` or
 `sdlc-evidence exceptions` run without a subcommand, which exit `0`. Without
-JSON logs, human-readable errors go to stderr.
+JSON logs, human-readable errors go to stderr. Text that comes from an input is
+shown with its control characters spelled out (`\x1b`), and so is the first
+character of what a CI runner would execute (`\x3a:error::`).
 
 Commands whose output is a document wrap it in an event under JSON logs:
 `schema` prints `schema_emitted` with the schema under `.schema`, and `oscal`
