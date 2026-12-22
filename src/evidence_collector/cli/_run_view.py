@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Final
 
 from rich.console import Console
-from rich.markup import escape
 
 from evidence_collector.application.orchestrator import BundleBuildResult
 from evidence_collector.cli._terminal import (
@@ -24,6 +23,7 @@ from evidence_collector.cli._terminal import (
     score_bar,
     strength_mix,
 )
+from evidence_collector.cli._text import escape
 from evidence_collector.domain.enums import ControlCriticality, ReleaseStatus
 from evidence_collector.domain.models import EvidenceBundle, Summary
 

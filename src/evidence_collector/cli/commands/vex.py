@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from rich.markup import escape
 
 from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.exporters._atomic import write_atomic
 from evidence_collector.exporters.vex import (
     MergeConflictPolicy,
@@ -181,5 +181,5 @@ def register(app: typer.Typer) -> None:
             console.print(
                 f"[output]OpenVEX[/output] · {len(statements)} statement(s)"
                 + (f" (merged {merged} consumed, policy={policy})" if consumed_count else "")
-                + f" → {output}"
+                + f" → {escape(str(output))}"
             )

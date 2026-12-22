@@ -14,6 +14,7 @@ from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.exporters._atomic import write_atomic
 
 
@@ -134,4 +135,4 @@ def _write_or_echo(
     if is_json_logs():
         emit_event("oscal_emitted", kind=label, output=str(output_path))
     else:
-        console.print(f"[output]{label}[/output] → {output_path}")
+        console.print(f"[output]{label}[/output] → {escape(str(output_path))}")

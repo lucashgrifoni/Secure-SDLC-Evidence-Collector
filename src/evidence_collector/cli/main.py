@@ -29,7 +29,7 @@ from evidence_collector.cli._preflight import exit_on_missing_dependency, force_
 with exit_on_missing_dependency():
     import typer
 
-    from evidence_collector.cli._errors import error_console, report_error
+    from evidence_collector.cli._errors import error_console, print_traceback, report_error
     from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
     from evidence_collector.cli._logging import configure_logging, emit_event
     from evidence_collector.cli._state import console, is_json_logs, set_json_logs
@@ -147,7 +147,7 @@ def _report_command_failure(exc: BaseException) -> None:
         report_error(error_type, exc, error_type=error_type)
     verbose = any(flag in sys.argv for flag in ("-v", "--verbose"))
     if verbose:
-        error_console.print_exception()
+        print_traceback(exc)
     elif not is_json_logs() and not expected:
         # `--verbose` is a global option: placed after the command name it is
         # rejected as unknown, so the hint spells out where it goes.

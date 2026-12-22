@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import Final, cast
 
 from rich.console import Console, RenderableType
-from rich.markup import escape
 from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
@@ -19,6 +18,7 @@ from rich.text import Text
 from evidence_collector.application.compare import BundleComparison, ControlDelta
 from evidence_collector.cli._exit_codes import exit_code_for_status
 from evidence_collector.cli._terminal import Glyphs, glyphs_for, label, signed, strength_mix
+from evidence_collector.cli._text import escape, plain
 from evidence_collector.domain.enums import ReleaseStatus
 from evidence_collector.domain.models import EvidenceBundle
 
@@ -129,7 +129,7 @@ def _folded(unchanged: list[str]) -> RenderableType:
     grid = Table.grid(padding=(0, 1))
     grid.add_column(style="muted")
     grid.add_column(style="muted")
-    grid.add_row("=", Text(", ".join(unchanged)))
+    grid.add_row("=", Text(plain(", ".join(unchanged))))
     return Padding(grid, (0, 0, 0, len(INDENT_ITEM)))
 
 

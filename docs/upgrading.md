@@ -203,6 +203,22 @@ so do `error_type` and `reason` in the `command_failed` event:
   stdout instead of text on stderr, and it says that the option goes before the
   command.
 
+### Text from the inputs in the terminal
+
+A waiver, a report or a file name could change what the terminal shows, and
+could run a command of GitHub Actions or Azure DevOps in the log of a job.
+`bundle.json`, the reports and the exit codes do not change. The terminal and
+the logs do:
+
+- A control character is spelled out, for example `\x1b` or `\n`.
+- The first character of a command is spelled out too: `##[error]` is shown as
+  `\x23#[error]`, and a line that would start with `::error::` starts with
+  `\x3a:error::`.
+- In the JSON events these characters are JSON escapes, so a parser reads the
+  same values as before.
+- `[red]` and `:key:` in a path are printed as written. The first used to
+  disappear and the second became an emoji.
+
 ## 4.3.4
 
 ### Opt-in profiles

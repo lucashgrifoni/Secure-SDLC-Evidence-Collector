@@ -9,12 +9,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rich.markup import escape
 from rich.table import Table
 
 from evidence_collector.application.orchestrator import BundleBuildResult
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.controls.waivers import release_warnings
 from evidence_collector.domain.models import EvidenceBundle
 from evidence_collector.paths import relative_to_root
@@ -82,11 +82,11 @@ def render_summary(result: BundleBuildResult) -> None:
         )
     console.print(table)
     if result.json_path:
-        console.print(f"[output]bundle.json[/output]  → {result.json_path}")
+        console.print(f"[output]bundle.json[/output]  → {escape(str(result.json_path))}")
     if result.markdown_path:
-        console.print(f"[output]report.md[/output]    → {result.markdown_path}")
+        console.print(f"[output]report.md[/output]    → {escape(str(result.markdown_path))}")
     if result.html_path:
-        console.print(f"[output]summary.html[/output] → {result.html_path}")
+        console.print(f"[output]summary.html[/output] → {escape(str(result.html_path))}")
 
 
 def render_collection_errors(result: BundleBuildResult) -> None:

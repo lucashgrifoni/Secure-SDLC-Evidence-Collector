@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from rich.markup import escape
 from rich.table import Table
 
 from evidence_collector.application.compare import BundleComparison, compare_bundles
@@ -15,6 +14,7 @@ from evidence_collector.cli._compare_view import render_compare_view
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._terminal import uses_layout
+from evidence_collector.cli._text import escape
 from evidence_collector.domain.enums import ReleaseStatus
 from evidence_collector.domain.models import CatalogRef, EvidenceBundle
 

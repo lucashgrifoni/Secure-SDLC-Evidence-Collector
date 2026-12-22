@@ -13,6 +13,7 @@ from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._preflight import doctor_checks, doctor_payload
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._terminal import uses_layout
+from evidence_collector.cli._text import escape
 
 # The checks live in `_preflight`, which imports the standard library only, so
 # they still run when a dependency this module needs is missing.
@@ -51,7 +52,7 @@ def register(app: typer.Typer) -> None:
             table.add_column("Detail", overflow="fold")
             for label, ok, detail in results:
                 status = "[status.ok]ok[/status.ok]" if ok else "[status.bad]fail[/status.bad]"
-                table.add_row(label, status, detail)
+                table.add_row(label, status, escape(detail))
             console.print(table)
             if failed:
                 console.print(f"[status.bad]{len(failed)} required check(s) failed.[/status.bad]")

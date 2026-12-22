@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -22,6 +23,21 @@ from evidence_collector.domain.models import (
 )
 
 Cli = Callable[..., tuple[int, str, str]]
+
+
+def unsafe_characters(text: str) -> set[str]:
+    """The characters of ``text`` that act on a terminal, by their Unicode properties.
+
+    Controls except the tab, line and paragraph separators, and the marks that
+    embed, override or isolate a direction.
+    """
+    marks = {"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
+    return {
+        char
+        for char in set(text) - {"\t"}
+        if unicodedata.category(char) in {"Cc", "Zl", "Zp"}
+        or unicodedata.bidirectional(char) in marks
+    }
 
 
 @pytest.fixture

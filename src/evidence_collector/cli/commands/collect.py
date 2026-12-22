@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from rich.markup import escape
 
 from evidence_collector.cli._builders import CommitShaOption, build_release
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._render import render_ignored_artifacts, warn_outside_artifact_root
 from evidence_collector.cli._state import EVIDENCE_ADAPTER, console, is_json_logs
+from evidence_collector.cli._text import escape
 from evidence_collector.domain.models import CollectionError
 from evidence_collector.exporters._atomic import write_atomic
 
@@ -105,7 +105,7 @@ def register(app: typer.Typer) -> None:
                 emit_event("collection_error", path=str(error.path), reason=error.reason)
         else:
             console.print(
-                f"[output]Collected[/output] {len(report.evidence)} evidence records → {output_path}"
+                f"[output]Collected[/output] {len(report.evidence)} evidence records → {escape(str(output_path))}"
             )
             if report.errors:
                 console.print("[status.warn]Collection warnings:[/status.warn]")
