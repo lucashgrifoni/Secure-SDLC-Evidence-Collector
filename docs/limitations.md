@@ -727,6 +727,12 @@ Never delete the output files: if one is missing, the `.<name>~o??????` file
 beside it holds the previous output and is restored by renaming it back. See
 [migration and limits](evidence-profile-migration.md#output-locking-and-recovery).
 
+The lock and the temporary file have longer names than the output they belong
+to. On Windows with long paths off, where a full path has at most 259
+characters, that leaves 237 for the full path of an `--output-dir` and 250 for
+an `--output` file. Past that, the command exits 3 and says that the path is too
+long.
+
 ## 20 · `report.md` escapes text the tool wrote as well
 
 `report.md` passes free-text values through the same Markdown escaping

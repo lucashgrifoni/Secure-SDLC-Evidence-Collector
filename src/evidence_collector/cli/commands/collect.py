@@ -95,7 +95,8 @@ def register(app: typer.Typer) -> None:
                 for error in report.errors
             ],
         }
-        write_atomic(output_path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+        write_atomic(output_path, text, inputs=report.sources)
         if is_json_logs():
             emit_event(
                 "evidence_collected", evidence_count=len(report.evidence), output=str(output_path)

@@ -113,7 +113,7 @@ def register(app: typer.Typer) -> None:
         # same bundle, or neither file changes. Two independent writes left a
         # new statement beside the previous bundle's envelope when the second
         # one failed (on Windows, another process holding the envelope open).
-        write_all_or_nothing(payloads)
+        write_all_or_nothing(payloads, inputs=[bundle_path])
 
         emitted_predicate_url = predicate_type_url(predicate_type_literal)
         if is_json_logs():

@@ -169,6 +169,15 @@ A wrapper can therefore branch on the code alone. Outside `doctor`, `1` means
 `conditional` and nothing else; `3` means "nothing was produced, do not read
 this as a verdict".
 
+An output that would replace a file the command read exits `3` too, and the
+file stays as it was. That covers the bundle given to `vex`, `sarif`,
+`statement`, `guac` and `oscal`, the catalog given to `oscal`, and every file
+in an input directory that gave `run`, `collect` or `evaluate` evidence or a
+waiver. `enrich` writes its bundle in place, and `evaluate` can write over the
+`--evidence` file, because the bundle carries the same evidence. An earlier
+output of this tool in an input directory is not evidence, so it can be written
+again.
+
 One input is deliberately not fatal: an input directory passed to `run`,
 `collect` or `evaluate` (`--artifacts-dir`, `--attestations-dir`,
 `--exceptions-dir`) that does not exist, or is a file. The command records it

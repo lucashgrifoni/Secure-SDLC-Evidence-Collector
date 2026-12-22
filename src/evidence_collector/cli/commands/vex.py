@@ -156,7 +156,8 @@ def register(app: typer.Typer) -> None:
                     soft_wrap=True,
                 )
 
-        write_atomic(output, json.dumps(document, indent=2, sort_keys=False))
+        text = json.dumps(document, indent=2, sort_keys=False)
+        write_atomic(output, text, inputs=[bundle_path])
 
         statements = document.get("statements", [])
         if is_json_logs():

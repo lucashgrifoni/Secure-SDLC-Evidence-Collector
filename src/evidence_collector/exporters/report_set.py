@@ -13,6 +13,7 @@ staged files all reach disk before any of them is put in place.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,8 +33,13 @@ class ReportSet:
     html_path: Path
 
 
-def export_report_set(bundle: EvidenceBundle, output_dir: Path) -> ReportSet:
-    """Write the whole report set for `bundle`, or leave the directory alone."""
+def export_report_set(
+    bundle: EvidenceBundle, output_dir: Path, *, inputs: Sequence[Path] = ()
+) -> ReportSet:
+    """Write the whole report set for `bundle`, or leave the directory alone.
+
+    `inputs` are the files the bundle was made from. None of them is replaced.
+    """
     output_dir = Path(output_dir).expanduser()
     paths = ReportSet(
         json_path=output_dir / "bundle.json",
@@ -47,6 +53,7 @@ def export_report_set(bundle: EvidenceBundle, output_dir: Path) -> ReportSet:
             paths.json_path: bundle_to_json(bundle) + "\n",
             paths.markdown_path: bundle_to_markdown(bundle),
             paths.html_path: bundle_to_html(bundle),
-        }
+        },
+        inputs=inputs,
     )
     return paths

@@ -133,6 +133,7 @@ def evaluate(
     release = build_release(release_id, commit_sha, branch)
 
     exceptions = []
+    waiver_files: list[Path] = []
     if exceptions_dir:
         # Reuse the collector rather than parsing waiver files here: it already
         # de-duplicates a waiver supplied through two directories, records an
@@ -143,6 +144,7 @@ def evaluate(
             release=release, exceptions_dirs=list(exceptions_dir), artifact_root=artifact_root
         ).collect()
         exceptions = waiver_report.exceptions
+        waiver_files = waiver_report.sources
         for waiver_error in waiver_report.errors:
             collection_errors.append(
                 CollectionError.clipped(waiver_error.path.as_posix(), waiver_error.reason)
@@ -160,7 +162,7 @@ def evaluate(
     )
 
     ensure_directory(output_dir)
-    reports = export_report_set(bundle, output_dir)
+    reports = export_report_set(bundle, output_dir, inputs=waiver_files)
 
     result = BundleBuildResult(
         bundle=bundle,

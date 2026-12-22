@@ -52,7 +52,7 @@ def register(app: typer.Typer) -> None:
         bundle = load_bundle_or_exit(bundle_path, event="sarif_failed")
 
         document = build_gap_sarif(bundle, artifact_uri=_artifact_uri(bundle_path))
-        write_atomic(output, json.dumps(document, indent=2))
+        write_atomic(output, json.dumps(document, indent=2), inputs=[bundle_path])
 
         results = len(document["runs"][0]["results"])
         if is_json_logs():
