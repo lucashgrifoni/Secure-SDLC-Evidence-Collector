@@ -14,11 +14,15 @@ from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Literal, cast
 
-import yaml
-from pydantic import TypeAdapter
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from evidence_collector.domain.models import CatalogRef, ControlDefinition
-from evidence_collector.parsers._common import read_artifact, safe_load_yaml
+from evidence_collector.parsers._common import (
+    ParseError,
+    parse_yaml,
+    read_artifact,
+    validation_detail,
+)
 
 
 def bundled_catalog_names() -> list[str]:
@@ -101,32 +105,32 @@ def _coerce_path(path: str | Path) -> Path:
     )
 
 
-def _parse_catalog(content: str, source: str) -> list[ControlDefinition]:
-    try:
-        raw = safe_load_yaml(content) or {}
-    except yaml.YAMLError as exc:
-        raise ValueError(f"Invalid YAML in control catalog {source}: {exc}") from exc
-
+def _parse_catalog(content: bytes, source: Path) -> list[ControlDefinition]:
+    """The controls in ``content``, or a ``ParseError`` that names ``source``."""
+    raw = parse_yaml(content, source)
     if not isinstance(raw, dict) or "controls" not in raw:
-        raise ValueError(f"Control catalog {source} must contain a top-level 'controls' list")
+        raise ParseError(f"Control catalog {source} must contain a top-level 'controls' list")
 
     entries = raw["controls"]
     if not isinstance(entries, list):
-        raise ValueError(f"Control catalog {source} 'controls' must be a list")
+        raise ParseError(f"Control catalog {source} 'controls' must be a list")
     if not entries:
         # An empty catalog made the gate fail OPEN: zero controls means zero
         # gaps, so `build_summary` returned `ready` with coverage 0 and the
         # command exited 0. A truncated or half-written catalog therefore
         # passed every release silently. There is no honest verdict to give
         # for "nothing was checked", so refuse at the boundary.
-        raise ValueError(
+        raise ParseError(
             f"Control catalog {source} has an empty 'controls' list. A catalog that "
             "defines no controls cannot evaluate a release: it would report `ready` "
             "because nothing was checked."
         )
 
-    adapter: TypeAdapter[list[ControlDefinition]] = TypeAdapter(list[ControlDefinition])
-    controls = adapter.validate_python(entries)
+    adapter = TypeAdapter(list[ControlDefinition], config=ConfigDict(title="controls"))
+    try:
+        controls = adapter.validate_python(entries)
+    except ValidationError as exc:
+        raise ParseError(f"Control catalog {source}: {validation_detail(exc)}") from exc
 
     seen: set[str] = set()
     duplicates: list[str] = []
@@ -135,7 +139,7 @@ def _parse_catalog(content: str, source: str) -> list[ControlDefinition]:
             duplicates.append(control.control_id)
         seen.add(control.control_id)
     if duplicates:
-        raise ValueError(f"Control catalog {source} has duplicate control_id entries: {duplicates}")
+        raise ParseError(f"Control catalog {source} has duplicate control_id entries: {duplicates}")
 
     return controls
 
@@ -143,7 +147,7 @@ def _parse_catalog(content: str, source: str) -> list[ControlDefinition]:
 def load_catalog(path: str | Path) -> list[ControlDefinition]:
     """Load and validate a control catalog from the given filesystem path."""
     resolved = _coerce_path(path)
-    return _parse_catalog(_read_catalog(resolved).decode("utf-8"), str(resolved))
+    return _parse_catalog(_read_catalog(resolved), resolved)
 
 
 def _read_catalog(path: Path) -> bytes:
@@ -159,8 +163,7 @@ def default_catalog() -> list[ControlDefinition]:
     """Return the control catalog bundled with the package (cached)."""
     resource = files("evidence_collector.controls.data").joinpath("catalog.yaml")
     with as_file(resource) as path:
-        content = Path(path).read_text(encoding="utf-8")
-    return _parse_catalog(content, "packaged catalog.yaml")
+        return _parse_catalog(Path(path).read_bytes(), Path(path))
 
 
 def catalog_from_source(
@@ -203,7 +206,7 @@ def catalog_with_provenance(
         # of detail `--artifact-root` exists to keep out of a published bundle.
         name = resolved.name
 
-    controls = _parse_catalog(raw.decode("utf-8"), name)
+    controls = _parse_catalog(raw, Path(resolved))
     ref = CatalogRef(
         origin=cast(Literal["builtin", "custom"], origin),
         name=name,

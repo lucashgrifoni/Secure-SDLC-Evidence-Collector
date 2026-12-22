@@ -10,7 +10,7 @@ import typer
 
 from evidence_collector.application.bundle_file import quote_keys, read_json
 from evidence_collector.application.orchestrator import BundleBuildResult, build_bundle
-from evidence_collector.cli._builders import build_application, build_release
+from evidence_collector.cli._builders import CommitShaOption, build_application, build_release
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import (
     EXIT_INPUT_ERROR,
@@ -187,7 +187,7 @@ def register(app: typer.Typer) -> None:
         application: Annotated[str, typer.Option(help="Application name")],
         repository: Annotated[str, typer.Option(help="Repository reference")],
         release_id: Annotated[str, typer.Option("--release-id", help="Release identifier")],
-        commit_sha: Annotated[str, typer.Option("--commit-sha", help="Commit SHA for the release")],
+        commit_sha: CommitShaOption,
         output_dir: Annotated[
             Path, typer.Option("--output-dir", help="Directory where bundle outputs are written")
         ] = Path("output"),

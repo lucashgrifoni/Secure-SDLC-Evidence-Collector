@@ -132,12 +132,14 @@ def _run_cli(*argv: str) -> int:
 @pytest.mark.parametrize(
     ("label", "argv"),
     [
-        ("rejected --fail-on value", ["run", "--fail-on", "bogus"]),
+        ("missing required option", ["run", "--fail-on", "ready"]),
         ("rejected --predicate-type", ["statement", "--predicate-type", "bogus", "b.json"]),
         ("unknown flag", ["run", "--no-such-flag"]),
         ("missing required argument", ["verify"]),
+        # pre-commit never calls a hook with no matching file, so this is misuse.
+        ("no waiver to validate", ["exceptions", "validate"]),
     ],
-    ids=["fail-on", "predicate-type", "unknown-flag", "missing-argument"],
+    ids=["missing-option", "predicate-type", "unknown-flag", "missing-argument", "no-waiver"],
 )
 def test_usage_errors_exit_with_the_input_error_code(label: str, argv: list[str]) -> None:
     """Click exits 2 for a usage error; in this CLI 2 means `not_ready`.

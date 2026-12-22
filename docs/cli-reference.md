@@ -53,6 +53,9 @@ feed has no score for. Details in [limitations §14](limitations.md).
 - optional: `--branch`, `--environment`, `--owner-team`, `--pipeline-run-id`,
   `--build-id`, `--artifact-digest`, `--tag`
 
+`--commit-sha` takes 7 to 64 hexadecimal characters and not a name such as
+`HEAD`. Use `--commit-sha "$(git rev-parse HEAD)"` for the commit you are on.
+
 `--environment` defaults to `production` and is recorded in the bundle as
 stated fact. Set it explicitly when the run is not a production release, so the
 evidence does not claim an environment nobody asserted.
@@ -155,8 +158,8 @@ other command prints one line naming the missing package and exits `3`.
 **Every failure that is not a release verdict exits `3`.** A missing or
 malformed bundle, an unreadable catalog, an invalid `--commit-sha`, an
 `--epss-feed` that could not be read, a rejected `--predicate-type` — all of
-them, on every command, with a single-line explanation (`--verbose` for the
-traceback). The full taxonomy:
+them, on every command, with a single-line explanation (`sdlc-evidence
+--verbose <command>` for the traceback). The full taxonomy:
 
 | Code | Meaning | Where |
 |---|---|---|
@@ -214,7 +217,8 @@ rejected value such as `--fail-on banana`. The CLI replaces Click's default of
 
 `--json-logs`, or `SDLC_JSON_LOGS=1` in the environment, turns stdout into
 NDJSON: one JSON object per line, each with an `event` field, failures and
-usage errors included. `--version` prints a `version` event; `--help` stays
+usage errors included. The option goes before the command, as in
+`sdlc-evidence --json-logs run ...`, and so does `--verbose`. `--version` prints a `version` event; `--help` stays
 plain text, and so does the help printed by `sdlc-evidence` or
 `sdlc-evidence exceptions` run without a subcommand, which exit `0`. Without
 JSON logs, human-readable errors go to stderr.

@@ -35,6 +35,7 @@ with exit_on_missing_dependency():
     from evidence_collector.cli._state import console, is_json_logs, set_json_logs
     from evidence_collector.cli.commands import register_all
     from evidence_collector.cli.commands.doctor import doctor_checks as _doctor_checks
+    from evidence_collector.parsers._common import ParseError, describe_failure
 
 __all__ = ["_doctor_checks", "app", "main"]
 
@@ -112,6 +113,24 @@ def main_callback(
 # under this project's taxonomy.
 
 
+# An unreadable file and a failed write. The message says which file and why,
+# so the class name and a traceback add nothing.
+_INPUT_FAILURES = (ParseError, OSError)
+
+# Options of the root command, which the commands themselves do not accept.
+_ROOT_OPTIONS = ("--json-logs", "--verbose", "-v")
+
+
+def _place_root_option(exc: Exception) -> None:
+    """Say where a root option goes when it was given after the command."""
+    option = getattr(exc, "option_name", None)
+    if option in _ROOT_OPTIONS:
+        message = str(getattr(exc, "message", exc)).rstrip(".")
+        exc.message = (  # type: ignore[attr-defined]
+            f"{message}. It goes before the command: sdlc-evidence {option} <command> ..."
+        )
+
+
 def _report_command_failure(exc: BaseException) -> None:
     """Print one actionable line for an unhandled exception, no raw traceback.
 
@@ -120,11 +139,16 @@ def _report_command_failure(exc: BaseException) -> None:
     the developer's absolute paths, and under ``--json-logs`` stdout stayed
     completely empty, breaking the NDJSON contract on the error path.
     """
-    report_error(exc.__class__.__name__, exc, error_type=exc.__class__.__name__)
+    error_type = exc.__class__.__name__
+    expected = isinstance(exc, _INPUT_FAILURES)
+    if expected:
+        report_error(describe_failure(exc), error_type=error_type)
+    else:
+        report_error(error_type, exc, error_type=error_type)
     verbose = any(flag in sys.argv for flag in ("-v", "--verbose"))
     if verbose:
         error_console.print_exception()
-    elif not is_json_logs():
+    elif not is_json_logs() and not expected:
         # `--verbose` is a global option: placed after the command name it is
         # rejected as unknown, so the hint spells out where it goes.
         error_console.print(
@@ -152,6 +176,9 @@ def main() -> None:
         # turned every `not_ready` into a 0 while this was being written.
         outcome = app(standalone_mode=False)
     except Exception as exc:
+        # The root callback turns JSON logs off when the flag follows the command.
+        set_json_logs(is_json_logs() or "--json-logs" in sys.argv)
+        _place_root_option(exc)
         show = getattr(exc, "show", None)
         if callable(show) and hasattr(exc, "exit_code") and not is_json_logs():
             show()
