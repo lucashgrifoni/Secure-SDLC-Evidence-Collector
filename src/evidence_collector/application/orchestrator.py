@@ -24,6 +24,11 @@ from evidence_collector.application.profiles import (
     ReleaseProfile,
     apply_profile,
 )
+from evidence_collector.application.strict_inputs import (
+    UnusedInputs,
+    UnusedInputsError,
+    made_for_another_commit,
+)
 from evidence_collector.collectors.local import (
     LocalArtifactCollector,
     LocalCollectionReport,
@@ -57,6 +62,7 @@ class BundleBuildResult:
     html_path: Path | None = None
     collection_report: LocalCollectionReport | None = None
     controls_used: list[ControlDefinition] = field(default_factory=list)
+    unused_inputs: UnusedInputs = field(default_factory=UnusedInputs)
 
 
 _BUNDLE_ID_ALLOWED = re.compile(r"[^a-z0-9._-]+")
@@ -243,8 +249,13 @@ def run_pipeline(
     profile: ReleaseProfile = ReleaseProfile.NONE,
     cra_context: CraReportingContext | None = None,
     fedramp_class: Literal["A", "B", "C", "D"] | None = None,
+    strict_inputs: bool = False,
 ) -> BundleBuildResult:
-    """Collect, evaluate, and export a bundle end-to-end."""
+    """Collect, evaluate, and export a bundle end-to-end.
+
+    With ``strict_inputs``, an input that is not evidence for this release
+    raises :class:`UnusedInputsError` before anything is written.
+    """
     collector = LocalArtifactCollector(
         release=release,
         artifacts_dirs=artifacts_dirs or [],
@@ -276,6 +287,13 @@ def run_pipeline(
         ],
     )
     bundle = apply_profile(bundle, profile, cra_context=cra_context, fedramp_class=fedramp_class)
+    unused = UnusedInputs(
+        errors=bundle.collection_errors,
+        ignored=report.ignored,
+        other_commit=made_for_another_commit(bundle.evidence),
+    )
+    if strict_inputs and unused:
+        raise UnusedInputsError(unused)
 
     ensure_directory(output_dir)
     reports = export_report_set(bundle, output_dir)
@@ -287,4 +305,5 @@ def run_pipeline(
         html_path=reports.html_path,
         collection_report=report,
         controls_used=controls,
+        unused_inputs=unused,
     )

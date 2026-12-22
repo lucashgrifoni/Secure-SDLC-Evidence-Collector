@@ -65,6 +65,33 @@ change:
   changes for a number of more than 4300 digits, for JSON nested too deeply, for
   a JUnit report in an XML namespace and for a garak report that is not UTF-8.
 
+### Strict inputs and new warnings
+
+`--strict-inputs` on `run`, `collect` and `evaluate`, and `strict-inputs` in the
+Action and the reusable workflow, exit `3` and write nothing when an input is
+not evidence for this release. It is off by default, and no exit code or verdict
+changes without it. What changes for everyone:
+
+- A SARIF file, a Trivy JSON report or a SLSA provenance that names another
+  commit than `--commit-sha` is reported. Its evidence gets a longer `summary`
+  and two metadata keys, `declared_commits` and `release_commit_match`, so a
+  bundle that holds one has a new structural digest. Files that name the release
+  commit, or none, keep their exact record.
+- Files in `--attestations-dir` and `--exceptions-dir` that are not `.yaml`,
+  `.yml` or `.json` are listed among the files that matched no parser, except a
+  README. They were skipped without a word. The console line no longer says
+  `in --artifacts-dir`, and a `.gitkeep`, `.keep` or `.gitignore` is not listed
+  from any directory.
+- `run` and `collect` warn when they record absolute local paths and
+  `--artifact-root` was not given.
+- `collect` with no input directory says that the evidence file is empty. It
+  still exits `0`.
+- The log warns about an attestation or a waiver over 1 MB.
+
+New events under `--json-logs`: `evidence_commit_mismatch`,
+`absolute_path_recorded`, `no_evidence_source` and `collect_failed`. The
+`artifact_ignored` event can now come from `evaluate` as well.
+
 ### Commands that read a bundle
 
 `vex`, `sarif`, `statement`, `guac`, `enrich`, `oscal`, `verify` and `compare`

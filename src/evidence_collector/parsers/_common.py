@@ -10,6 +10,7 @@ import codecs
 import hashlib
 import io
 import json
+import logging
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -18,7 +19,13 @@ from typing import IO, Any, TextIO
 import yaml
 from pydantic import ValidationError
 
+logger = logging.getLogger(__name__)
+
 MAX_INPUT_BYTES = 25 * 1024 * 1024  # 25 MB; protects against accidental huge inputs
+
+#: From this size on, reading an attestation or a waiver can be slow enough to
+#: say so: the YAML reader is written in Python and works node by node.
+LARGE_YAML_BYTES = 1024 * 1024
 
 #: How much a YAML document may grow when its aliases are expanded, measured in
 #: nodes plus scalar characters beyond what the document holds without them.
@@ -326,6 +333,13 @@ def safe_load_yaml(stream: str | bytes | IO[str] | IO[bytes]) -> Any:
 
 
 def _yaml_mapping(content: bytes, path: Path) -> dict[str, Any]:
+    if len(content) > LARGE_YAML_BYTES:
+        logger.warning(
+            "%s is %.1f MB. YAML of this size can take more than 10 seconds per megabyte to "
+            "read, and an attestation's metadata is copied into the bundle",
+            path.name,
+            len(content) / (1024 * 1024),
+        )
     try:
         data = safe_load_yaml(_open_text(content, path))
     except yaml.YAMLError as exc:

@@ -7,14 +7,19 @@ the human and machine-readable surfaces stay aligned automatically.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from rich.markup import escape
 from rich.table import Table
 
 from evidence_collector.application.orchestrator import BundleBuildResult
+from evidence_collector.application.strict_inputs import UnusedInputs
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.collectors.local import LocalCollectionError
+from evidence_collector.domain.models import CollectionError, NormalizedEvidence
+from evidence_collector.domain.text import fit
 from evidence_collector.paths import relative_to_root
 
 
@@ -87,9 +92,14 @@ def render_summary(result: BundleBuildResult) -> None:
         console.print(f"[output]summary.html[/output] → {result.html_path}")
 
 
-def render_collection_errors(result: BundleBuildResult) -> None:
-    """Surface collection errors either as NDJSON events or a Rich warning block."""
-    errors = result.bundle.collection_errors
+def render_unused_inputs(inputs: UnusedInputs) -> None:
+    """Report every input that is not evidence for the release."""
+    _render_collection_errors(inputs.errors)
+    _render_ignored_files(inputs.ignored)
+    _render_other_commits(inputs.other_commit)
+
+
+def _render_collection_errors(errors: Sequence[CollectionError | LocalCollectionError]) -> None:
     if not errors:
         return
     if is_json_logs():
@@ -100,14 +110,14 @@ def render_collection_errors(result: BundleBuildResult) -> None:
     for error in errors:
         # The reason quotes the input file (a scanner name, a parser message);
         # unescaped, `[/x]` in it raised MarkupError and `[tag]` vanished.
-        console.print(f"  - {escape(str(error.path))}: {escape(error.reason)}")
+        console.print(f"  - {escape(str(error.path))}: {escape(error.reason)}", soft_wrap=True)
 
 
 _IGNORED_SHOWN = 10
 
 
-def render_ignored_artifacts(paths: list[Path]) -> None:
-    """Say which files in --artifacts-dir no parser claimed.
+def _render_ignored_files(paths: Sequence[Path]) -> None:
+    """Say which files no parser claimed.
 
     They are not collection errors and never reach the bundle; this only tells
     the user that the file they put there did not become evidence.
@@ -121,14 +131,71 @@ def render_ignored_artifacts(paths: list[Path]) -> None:
     count = len(paths)
     noun, verb = ("file", "was") if count == 1 else ("files", "were")
     console.print(
-        f"[status.warn]{count} {noun} in --artifacts-dir matched no parser and {verb} "
-        "not collected:[/status.warn]",
+        f"[status.warn]{count} {noun} matched no parser and {verb} not collected:[/status.warn]",
         soft_wrap=True,
     )
     for path in paths[:_IGNORED_SHOWN]:
         console.print(f"  - {escape(str(path))}", soft_wrap=True)
     if count > _IGNORED_SHOWN:
         console.print(f"  ... and {count - _IGNORED_SHOWN} more", soft_wrap=True)
+
+
+def _render_other_commits(records: Sequence[NormalizedEvidence]) -> None:
+    """Say which files were made for another commit, once per file."""
+    if not records:
+        return
+    release = records[0].commit_sha
+    files: dict[str, list[str]] = {}
+    for record in records:
+        if record.raw and record.raw.artifact_path:
+            # A merged SARIF file gives one record per run, each with its commits.
+            commits = files.setdefault(record.raw.artifact_path, [])
+            declared = map(str, record.metadata.get("declared_commits") or [])
+            commits.extend(commit for commit in declared if commit not in commits)
+    if is_json_logs():
+        for path, commits in files.items():
+            emit_event(
+                "evidence_commit_mismatch",
+                path=path,
+                declared_commits=commits,
+                release_commit=release,
+            )
+        return
+    console.print(
+        f"[status.warn]Made for another commit than the release ({release}):[/status.warn]",
+        soft_wrap=True,
+    )
+    for path, commits in files.items():
+        made_for = fit(", ".join(commits), 200) or "commit not stated"
+        console.print(f"  - {escape(path)}: {escape(made_for)}", soft_wrap=True)
+
+
+def warn_absolute_paths(
+    evidence: Iterable[NormalizedEvidence],
+    errors: Iterable[CollectionError | LocalCollectionError],
+    root: Path | None,
+) -> None:
+    """Say that the output records full local paths, and which flag avoids it.
+
+    With a root given, `warn_outside_artifact_root` names what it does not cover.
+    """
+    if root is not None:
+        return
+    recorded = {Path(error.path) for error in errors}
+    recorded.update(Path(e.raw.artifact_path) for e in evidence if e.raw and e.raw.artifact_path)
+    absolute = sorted(path.as_posix() for path in recorded if path.is_absolute())
+    if not absolute:
+        return
+    if is_json_logs():
+        emit_event("absolute_path_recorded", count=len(absolute), example=absolute[0])
+        return
+    noun = "path is" if len(absolute) == 1 else "paths are"
+    console.print(
+        f"[status.warn]{len(absolute)} {noun} recorded in full, for example "
+        f"{escape(absolute[0])}. Pass --artifact-root (the repository root, for example) to "
+        "record them relative to it.[/status.warn]",
+        soft_wrap=True,
+    )
 
 
 def warn_outside_artifact_root(directories: list[Path], root: Path | None) -> None:

@@ -29,11 +29,15 @@ or `null` where the text says so.
 |---|---|---|---|
 | `bundle_built` | `run`, `evaluate`, `bundle` | The bundle was written. This is the gate result. | `bundle_id`, `release_status`, `coverage`, `confidence`, `controls_met`, `controls_partial`, `controls_missing`, `controls_waived`, `controls_not_applicable`, `evidence_count`, `collection_error_count`, `missing_critical_evidence`, `risk_rationale`, `bundle_json`, `report_md`, `summary_html` |
 | `collection_error` | `run`, `evaluate`, `bundle`, `collect` | One line per entry in the bundle's `collection_errors` (or, for `collect`, in the evidence file): a missing directory, an unreadable or refused file, a part of a file that gave no evidence | `path`, `reason` |
-| `artifact_ignored` | `run`, `collect` | A file in an artifacts directory matched no parser | `path` |
+| `artifact_ignored` | `run`, `collect`, `evaluate` | A file in an input directory matched no parser. In `--attestations-dir` and `--exceptions-dir` that is any file but a README that is not `.yaml`, `.yml` or `.json` | `path` |
+| `evidence_commit_mismatch` | `run`, `collect`, `evaluate` | A file says it was made for another commit. One line per file | `path`, `declared_commits`, `release_commit` |
+| `absolute_path_recorded` | `run`, `collect`, `evaluate` | The output records full local paths because `--artifact-root` was not given | `count`, `example` |
 | `artifact_root_mismatch` | `run`, `collect`, `evaluate` | `--artifact-root` does not exist or does not contain an input directory, so absolute paths stay in the output | `artifact_root`, `root_exists`, `outside` |
 | `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output` |
-| `run_failed` | `run` | `run` could not produce a bundle, for example no evidence source or no input directory that exists. Exits `3`. | `reason` |
-| `evaluate_failed` | `evaluate`, `bundle` | The evidence file is a directory, could not be read or validated, or holds two different records under one evidence id. Exits `3`. | `reason`, `evidence` (the path as given), `error_type` |
+| `no_evidence_source` | `collect` | `collect` was given no input directory, so the evidence file is empty. Exits `0` | `reason` |
+| `run_failed` | `run` | `run` could not produce a bundle, for example no evidence source or no input directory that exists, or `--strict-inputs` found an input that is not evidence for the release. Exits `3`. | `reason` |
+| `collect_failed` | `collect` | `--strict-inputs` found an input that is not evidence for the release, or no input directory was given. Exits `3`. | `reason` |
+| `evaluate_failed` | `evaluate`, `bundle` | The evidence file is a directory, could not be read or validated, or holds two different records under one evidence id, or `--strict-inputs` found an input that is not evidence for the release. Exits `3`. | `reason`; `evidence` (the path as given) and `error_type` when the evidence file is the cause |
 
 ## Exports from a bundle
 

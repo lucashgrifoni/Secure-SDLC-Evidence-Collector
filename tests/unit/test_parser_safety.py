@@ -7,6 +7,7 @@ error surfaces. These are part of the security promise documented in
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -279,3 +280,63 @@ def test_an_attestation_alias_bomb_is_a_parse_error_not_a_huge_bundle(tmp_path: 
     )
     with pytest.raises(ParseError, match="alias"):
         parse_attestation(path)
+
+
+def _attestation(path: Path, padding: int) -> Path:
+    path.write_text(
+        "evidence_type: release_approval\n"
+        "producer: AppSec Lead\n"
+        "subject_ref: payments-api:2026.04.10\n"
+        "metadata:\n"
+        f"  log: '{'x' * padding}'\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_a_large_yaml_file_is_read_and_the_log_says_what_it_costs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """4.8 MB of YAML took 31 s to parse, with nothing on the screen to say why."""
+    from evidence_collector.parsers import _common
+    from evidence_collector.parsers.attestation import parse_attestation
+
+    monkeypatch.setattr(_common, "LARGE_YAML_BYTES", 1024, raising=False)
+    small = _attestation(tmp_path / "approval.yaml", padding=100)
+    large = _attestation(tmp_path / "with-log.yaml", padding=2000)
+
+    with caplog.at_level(logging.WARNING, logger="evidence_collector"):
+        parse_attestation(small)
+        assert caplog.messages == []
+        parsed = parse_attestation(large)
+
+    assert len(parsed.metadata["log"]) == 2000
+    (message,) = caplog.messages
+    assert message.startswith("with-log.yaml is ")
+    assert "metadata is copied into the bundle" in message
+    assert str(tmp_path) not in message
+
+
+def test_a_large_waiver_is_reported_the_same_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from evidence_collector.parsers import _common
+    from evidence_collector.parsers.exception import parse_exception
+
+    monkeypatch.setattr(_common, "LARGE_YAML_BYTES", 1024, raising=False)
+    waiver = tmp_path / "waiver.yaml"
+    waiver.write_text(
+        "exception_id: EXC-1\n"
+        "control_id: SSDF-PW.7\n"
+        "approver: AppSec Lead\n"
+        "approved_at: '2026-12-01T00:00:00Z'\n"
+        "expires_at: '2099-01-01T00:00:00Z'\n"
+        "justification: compensating control in place\n"
+        f"# {'-' * 1100}\n",
+        encoding="utf-8",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="evidence_collector"):
+        assert parse_exception(waiver).exception_id == "EXC-1"
+
+    assert [m.split(" is ")[0] for m in caplog.messages] == ["waiver.yaml"]

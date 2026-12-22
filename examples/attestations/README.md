@@ -62,8 +62,8 @@ sdlc-evidence run \
 Any other top-level key is refused, and the file becomes a collection error
 instead of evidence, so a typo such as `stauts:` cannot leave the default
 status in place. Put custom data under `metadata`. Files must end in `.yaml`,
-`.yml` or `.json`; other files in `--attestations-dir` are skipped without a
-message.
+`.yml` or `.json`; other files in `--attestations-dir`, except a README, are
+listed as files that matched no parser.
 
 The release id and commit come from the `run` options, not from the file, so
 the same file is read as evidence of whichever release you run it for. Keep

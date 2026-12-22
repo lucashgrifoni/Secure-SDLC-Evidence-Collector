@@ -192,5 +192,6 @@ docker build -t sdlc-evidence:check . && \
       --application payments-api --repository acme/payments-api \
       --release-id 2026.04.10 --commit-sha abcdef1234567890 \
       --artifacts-dir /data/artifacts --attestations-dir /data/attestations \
+      --artifact-root /data \
       --output-dir /tmp/bundle
 ```

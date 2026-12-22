@@ -29,10 +29,11 @@ sdlc-evidence --version
 ```
 
 The sample scanner output and attestations live in the repository, not in
-the package, so clone it and run from the clone:
+the package, so clone it and run from the clone. `--depth 1` leaves the history
+out:
 
 ```bash
-git clone https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector.git
+git clone --depth 1 https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector.git
 cd Secure-SDLC-Evidence-Collector
 ```
 
@@ -222,9 +223,9 @@ MSYS_NO_PATHCONV=1 docker run --rm \
     --repository acme/payments-api \
     --release-id 2026.04.10 \
     --commit-sha abcdef1234567890 \
-    --artifacts-dir /workspace/artifacts \
-    --attestations-dir /workspace/attestations \
-    --output-dir /workspace/output
+    --artifacts-dir artifacts \
+    --attestations-dir attestations \
+    --output-dir output
 ```
 
 In PowerShell:
@@ -240,9 +241,9 @@ docker run --rm `
     --repository acme/payments-api `
     --release-id 2026.04.10 `
     --commit-sha abcdef1234567890 `
-    --artifacts-dir /workspace/artifacts `
-    --attestations-dir /workspace/attestations `
-    --output-dir /workspace/output
+    --artifacts-dir artifacts `
+    --attestations-dir attestations `
+    --output-dir output
 ```
 
 **What you see:** the same summary as the CLI, `ready` with exit `0`, and the

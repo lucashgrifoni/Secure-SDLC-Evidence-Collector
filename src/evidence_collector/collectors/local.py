@@ -204,12 +204,19 @@ def deduplicate_evidence(
     return [kept[key] for key in order] + collisions, errors
 
 
+# What attestations and waivers are read from.
+_CONTROL_FILE_SUFFIXES = frozenset({".yaml", ".yml", ".json"})
+
+# Files that keep an empty folder in git. Nobody supplies one as evidence.
+_GIT_PLACEHOLDERS = frozenset({".gitkeep", ".keep", ".gitignore"})
+
+
 @dataclass
 class LocalCollectionReport:
     evidence: list[NormalizedEvidence] = field(default_factory=list)
     exceptions: list[EvidenceException] = field(default_factory=list)
     errors: list[LocalCollectionError] = field(default_factory=list)
-    # Artifacts no parser claimed. Not errors - an unrelated file is allowed in
+    # Files no parser claimed. Not errors - an unrelated file is allowed in
     # the directory - but the CLI lists them, because a user who dropped a
     # free-form manifest there otherwise gets no evidence and no word about it.
     ignored: list[Path] = field(default_factory=list)
@@ -265,6 +272,25 @@ class LocalArtifactCollector:
         ):
             return
         report.errors.append(error)
+
+    def _record_ignored(self, report: LocalCollectionReport, path: Path) -> None:
+        if path.name.lower() in _GIT_PLACEHOLDERS:
+            return
+        # Rewritten like collection errors: the list reaches console output
+        # and NDJSON logs, which --artifact-root keeps free of local paths.
+        report.ignored.append(relative_to_root(path, self._artifact_root))
+
+    def _is_control_file(self, path: Path, report: LocalCollectionReport) -> bool:
+        """Whether ``path`` is read as an attestation or a waiver.
+
+        Any other file is listed, except a README, which documents the folder.
+        An artifacts folder has no such exception: a model card is a README.md.
+        """
+        if path.suffix.lower() in _CONTROL_FILE_SUFFIXES:
+            return True
+        if path.stem.lower() != "readme":
+            self._record_ignored(report, path)
+        return False
 
     def _record_skipped(self, report: LocalCollectionReport, artifact: ParsedArtifact) -> None:
         """Record the parts of a collected file that produced no evidence.
@@ -508,8 +534,7 @@ class LocalArtifactCollector:
         return [kept[key] for key in order]
 
     def _ingest_exception(self, file_path: Path, report: LocalCollectionReport) -> None:
-        suffix = file_path.suffix.lower()
-        if suffix not in {".yaml", ".yml", ".json"}:
+        if not self._is_control_file(file_path, report):
             return
         try:
             report.exceptions.append(parse_exception(file_path))
@@ -769,19 +794,16 @@ class LocalArtifactCollector:
                 self._record_error(report, file_path, json_error)
                 return
             logger.debug("Ignoring unrecognized artifact: %s", file_path)
-            # Rewritten like collection errors: the list reaches console output
-            # and NDJSON logs, which --artifact-root keeps free of local paths.
-            report.ignored.append(relative_to_root(file_path, self._artifact_root))
+            self._record_ignored(report, file_path)
         except UnrecognizedFormatError as exc:
             logger.debug("Ignoring %s: %s", file_path, exc)
-            report.ignored.append(relative_to_root(file_path, self._artifact_root))
+            self._record_ignored(report, file_path)
         except _INGEST_FAILURES as exc:
             logger.debug("Failed to ingest %s: %s", file_path, exc)
             self._record_error(report, file_path, describe_failure(exc))
 
     def _ingest_attestation(self, file_path: Path, report: LocalCollectionReport) -> None:
-        suffix = file_path.suffix.lower()
-        if suffix not in {".yaml", ".yml", ".json"}:
+        if not self._is_control_file(file_path, report):
             return
         try:
             parsed = parse_attestation(file_path)

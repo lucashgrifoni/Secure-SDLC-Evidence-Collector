@@ -10,6 +10,7 @@ import typer
 
 from evidence_collector.application.bundle_file import quote_keys, read_json
 from evidence_collector.application.orchestrator import BundleBuildResult, build_bundle
+from evidence_collector.application.strict_inputs import UnusedInputs, made_for_another_commit
 from evidence_collector.cli._builders import build_application, build_release
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import (
@@ -19,11 +20,13 @@ from evidence_collector.cli._exit_codes import (
     validate_fail_on,
 )
 from evidence_collector.cli._render import (
-    render_collection_errors,
     render_summary,
+    render_unused_inputs,
+    warn_absolute_paths,
     warn_outside_artifact_root,
 )
 from evidence_collector.cli._state import EVIDENCE_ADAPTER
+from evidence_collector.cli._strict import StrictInputs, stop_on_unused_inputs
 from evidence_collector.collectors.local import LocalArtifactCollector, deduplicate_evidence
 from evidence_collector.domain.models import CollectionError, NormalizedEvidence
 from evidence_collector.exporters import ensure_directory, export_report_set
@@ -88,6 +91,7 @@ def evaluate(
     artifact_root: Path | None = None,
     risk_mode: str = "off",
     epss_percentile_threshold: float = DEFAULT_EPSS_PERCENTILE_THRESHOLD,
+    strict_inputs: bool = False,
 ) -> None:
     """Reusable core for ``evaluate`` and the legacy ``bundle`` alias.
 
@@ -132,6 +136,8 @@ def evaluate(
     release = build_release(release_id, commit_sha, branch)
 
     exceptions = []
+    waiver_errors: list[CollectionError] = []
+    ignored: list[Path] = []
     if exceptions_dir:
         # Reuse the collector rather than parsing waiver files here: it already
         # de-duplicates a waiver supplied through two directories, records an
@@ -142,10 +148,11 @@ def evaluate(
             release=release, exceptions_dirs=list(exceptions_dir), artifact_root=artifact_root
         ).collect()
         exceptions = waiver_report.exceptions
-        for waiver_error in waiver_report.errors:
-            collection_errors.append(
-                CollectionError.clipped(waiver_error.path.as_posix(), waiver_error.reason)
-            )
+        waiver_errors = [
+            CollectionError.clipped(error.path.as_posix(), error.reason)
+            for error in waiver_report.errors
+        ]
+        ignored = waiver_report.ignored
 
     bundle, _ = build_bundle(
         app_,
@@ -155,8 +162,15 @@ def evaluate(
         exceptions=exceptions,
         risk_mode=RiskMode(risk_mode),
         risk_thresholds=RiskThresholds(epss_percentile_threshold=epss_percentile_threshold),
-        collection_errors=collection_errors,
+        collection_errors=[*collection_errors, *waiver_errors],
     )
+    unused = UnusedInputs(
+        errors=bundle.collection_errors,
+        ignored=ignored,
+        other_commit=made_for_another_commit(bundle.evidence),
+    )
+    if strict_inputs and unused:
+        stop_on_unused_inputs(unused, event="evaluate_failed", output="bundle")
 
     ensure_directory(output_dir)
     reports = export_report_set(bundle, output_dir)
@@ -166,9 +180,12 @@ def evaluate(
         json_path=reports.json_path,
         markdown_path=reports.markdown_path,
         html_path=reports.html_path,
+        unused_inputs=unused,
     )
     render_summary(result)
-    render_collection_errors(result)
+    render_unused_inputs(unused)
+    # `collect` recorded the evidence paths, and warned about them itself.
+    warn_absolute_paths([], waiver_errors, artifact_root)
     raise typer.Exit(code=fail_on_exit_code(bundle.summary.release_status, fail_on))
 
 
@@ -257,6 +274,7 @@ def register(app: typer.Typer) -> None:
                 max=1.0,
             ),
         ] = DEFAULT_EPSS_PERCENTILE_THRESHOLD,
+        strict_inputs: StrictInputs = False,
     ) -> None:
         """Evaluate an existing evidence list and produce the full bundle outputs."""
         evaluate(
@@ -275,4 +293,5 @@ def register(app: typer.Typer) -> None:
             artifact_root=artifact_root,
             risk_mode=risk_mode,
             epss_percentile_threshold=epss_percentile_threshold,
+            strict_inputs=strict_inputs,
         )

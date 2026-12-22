@@ -56,6 +56,8 @@ class ParsedProvenance:
     invocation_id: str | None = None
     source_repository: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+    # The commits of the git sources among the build's dependencies.
+    source_commits: list[str] = field(default_factory=list)
 
 
 def _optional_str(value: Any) -> str | None:
@@ -119,6 +121,31 @@ def _source_repository(predicate: dict[str, Any]) -> str | None:
     return None
 
 
+def _source_commits(predicate: dict[str, Any]) -> list[str]:
+    """The git commits the build consumed, from v1 dependencies or v0.2 materials.
+
+    ``gitCommit`` is the in-toto digest name for one. Older generators, npm
+    among them, wrote the commit as the ``sha1`` of a ``git+https`` source.
+    """
+    build_definition = predicate.get("buildDefinition")  # v1
+    sources = (
+        build_definition.get("resolvedDependencies")
+        if isinstance(build_definition, dict)
+        else predicate.get("materials")  # v0.2
+    )
+    commits: list[str] = []
+    for source in sources if isinstance(sources, list) else []:
+        digest = source.get("digest") if isinstance(source, dict) else None
+        if not isinstance(digest, dict):
+            continue
+        commit = _optional_str(digest.get("gitCommit"))
+        if commit is None and (_optional_str(source.get("uri")) or "").startswith("git+"):
+            commit = _optional_str(digest.get("sha1"))
+        if commit is not None:
+            commits.append(commit)
+    return commits
+
+
 def parse_provenances(path: str | Path) -> list[ParsedProvenance]:
     """Return one parsed record per SLSA provenance in ``path``.
 
@@ -158,6 +185,7 @@ def parse_provenances(path: str | Path) -> list[ParsedProvenance]:
                 invocation_id=_invocation_id(predicate),
                 source_repository=_source_repository(predicate),
                 raw=record,
+                source_commits=_source_commits(predicate),
             )
         )
 

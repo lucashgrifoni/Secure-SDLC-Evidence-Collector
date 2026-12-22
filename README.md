@@ -34,7 +34,7 @@ The verdict comes from the criticality of the gaps, never from the score. In the
 
 ```bash
 python -m pip install secure-sdlc-evidence-collector
-git clone https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector.git
+git clone --depth 1 https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector.git
 cd Secure-SDLC-Evidence-Collector/examples/sample_release
 sdlc-evidence run --application payments-api --repository acme/payments-api --release-id 2026.04.10 --commit-sha abcdef1234567890 --artifacts-dir artifacts --attestations-dir attestations --output-dir ../../output/sample_release
 ```

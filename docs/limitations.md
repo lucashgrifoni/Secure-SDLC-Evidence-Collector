@@ -390,6 +390,10 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   therefore pin different digests for identical content. Add
   `*.yaml text eol=lf` and `*.yml text eol=lf` (or `* text=auto eol=lf`,
   as this repository does) to `.gitattributes` so every runner sees LF.
+- Input paths are recorded as they were given, so `artifacts` and
+  `../repo/artifacts` give two digests for the same files. Pass the same
+  relative path on every machine, or `--artifact-root`, which records both as
+  `artifacts/...`.
 - Output files are written with LF line endings on every platform.
   Before 3.0 they were written in the platform's default text mode, so
   a bundle produced on Windows differed from the same bundle produced
@@ -405,6 +409,12 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   under 2 s; releases with hundreds of SARIF files will take longer.
 - No streaming mode: every artifact is parsed into memory and held
   until export. Very large bundles may need a catalog split.
+- Attestations and waivers are read as YAML, also when they are JSON, and the
+  YAML reader is slow on dense data. An attestation of 1.1 MB that held one
+  long list took 15 seconds, and grew to 7.5 MB in the evidence file, because
+  `metadata` is copied into the bundle. A file over 1 MB is still read, with a
+  warning in the log. Keep the report in `--artifacts-dir` and name it in the
+  attestation.
 
 ## 10 · Out of scope for vulnerability reports
 
@@ -842,3 +852,14 @@ the default `--fail-on not_ready` the run exits `0`. Carrying part of an
 evidence set forward can be deliberate, so the tool reports it instead of
 refusing it; pass `--fail-on conditional` when evidence must come from the
 commit being released.
+
+A file can also say itself which commit it was made for. Three formats are
+compared with `--commit-sha`: SARIF (`versionControlProvenance`, which GitHub
+adds to the analyses it returns), Trivy JSON (`Metadata.Commit`, on a git
+repository) and SLSA provenance (the source commit among its dependencies). A
+mismatch is reported by `run`, `collect` and `evaluate`, and recorded in the
+`summary` and `metadata` of the evidence (`declared_commits`,
+`release_commit_match: false`). It is not a collection error, and it changes
+neither the status of the evidence nor the verdict. `--strict-inputs` refuses
+both cases with exit `3`. Every other format, and a file that names no commit,
+is taken as evidence for the release you state.
