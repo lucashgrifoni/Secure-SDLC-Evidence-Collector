@@ -168,6 +168,16 @@ for an EPSS feed once decompressed, 25 MB for a KEV catalog, and 25 MB for a
 control catalog given with `--catalog`. On 22 December 2026 the published EPSS
 feed had 13 MB decompressed and the KEV catalog 2 MB.
 
+### Controls that only recommend evidence
+
+`SSDF-PS.4` and `SSDF-PO.6` in `catalog-ssdf-1.2.yaml`, `OSPS-SA-03.02` and
+`OSPS-BR-02.01` in `catalog-osps-baseline.yaml`, and any control of your own
+with no `required_evidence_types` are still `partial` when the recommended
+evidence is missing. Their rationale now says that the control requires no
+evidence. It used to say that required evidence was present, even for a release
+with no evidence at all. The rationale is part of what is hashed, so the digest
+of such a bundle changes too. Older bundles still verify.
+
 ### Waivers
 
 The same waivers apply to the same releases, and no exit code changes. What the
