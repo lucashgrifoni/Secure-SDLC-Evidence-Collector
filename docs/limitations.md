@@ -882,3 +882,22 @@ the default `--fail-on not_ready` the run exits `0`. Carrying part of an
 evidence set forward can be deliberate, so the tool reports it instead of
 refusing it; pass `--fail-on conditional` when evidence must come from the
 commit being released.
+
+## 27 · Known vulnerabilities in two dependencies
+
+`httpx` and `PyYAML` have published vulnerabilities that let an input use a lot
+of memory or CPU. They can slow down or end a run. They do not change a verdict.
+
+- `httpx`, CVE-2026-142228 and CVE-2026-142229: a server can answer with a
+  compressed body that is very large once decompressed, or with many encodings.
+  The CLI uses `httpx` only for `--pull-request` and `--workflow-run`, against
+  the GitHub API. On 22 December 2026 no published version of `httpx` had the
+  fix.
+- `PyYAML` before 6.0.5, CVE-2026-142207: a base-60 number with many groups,
+  such as `1:1:1:1`, takes a time that grows with the square of its length. A
+  file of 0.5 MB took 9 seconds. The CLI reads YAML from `--attestations-dir`,
+  `--exceptions-dir` and `--catalog`. A new `pip install` gets a fixed version.
+  The Docker image and the GitHub Action of 4.3.5 have 6.0.3.
+
+Take YAML files only from people who can already change the pipeline, and set a
+time limit on the job.
