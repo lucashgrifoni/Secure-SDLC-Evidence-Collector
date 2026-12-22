@@ -119,6 +119,21 @@ had no source. The `@id` of a document changes with its content.
 - A CSAF vulnerability can give more statements than before, one for each
   reason, so `skipped` can be higher.
 
+### Output files
+
+- A command whose output would replace a file it read exits `3` and leaves that
+  file as it was. `sdlc-evidence sarif bundle.json --output bundle.json` replaced
+  the bundle and exited `0`, and so did `vex`, `statement`, `guac` and `oscal`.
+  `collect --output` could replace the SBOM it had just read, and
+  `run --output-dir` an evidence file called `bundle.json`. `enrich` still writes
+  the bundle in place, `evaluate` can still write over its `--evidence` file, and
+  an earlier output of this tool in an input directory can still be written again.
+- On Windows, a read-only output left a copy of the previous file next to the new
+  one, for example `.bundle.json~o13e6bb` with the verdict of the previous
+  release. The copy is deleted now.
+- On Windows, a path that is too long says so. It was reported as
+  `No such file or directory`.
+
 ### `evaluate` and `bundle`
 
 - An evidence file with the same record twice, for example two `collect`

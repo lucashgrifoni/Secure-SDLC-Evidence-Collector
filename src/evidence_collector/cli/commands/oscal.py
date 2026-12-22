@@ -98,7 +98,8 @@ def register(app: typer.Typer) -> None:
                 report_error("Cannot render the catalog as OSCAL", exc, event="oscal_failed")
                 raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
             payload = json.dumps(catalog, indent=2, sort_keys=True, ensure_ascii=False)
-            _write_or_echo(payload, output_path, label="OSCAL Catalog")
+            source = [Path(catalog_path)] if catalog_path is not None else []
+            _write_or_echo(payload, output_path, label="OSCAL Catalog", inputs=source)
             return
 
         if bundle_path is None:
@@ -117,17 +118,19 @@ def register(app: typer.Typer) -> None:
             report_error("Cannot render the bundle as OSCAL", exc, event="oscal_failed")
             raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
         payload = json.dumps(results, indent=2, sort_keys=True, ensure_ascii=False)
-        _write_or_echo(payload, output_path, label="OSCAL Assessment Results")
+        _write_or_echo(payload, output_path, label="OSCAL Assessment Results", inputs=[bundle_path])
 
 
-def _write_or_echo(payload: str, output_path: Path | None, *, label: str) -> None:
+def _write_or_echo(
+    payload: str, output_path: Path | None, *, label: str, inputs: list[Path]
+) -> None:
     if output_path is None:
         if is_json_logs():
             emit_event("oscal_emitted", kind=label, document=json.loads(payload))
         else:
             typer.echo(payload)
         return
-    write_atomic(output_path, payload + "\n")
+    write_atomic(output_path, payload + "\n", inputs=inputs)
     if is_json_logs():
         emit_event("oscal_emitted", kind=label, output=str(output_path))
     else:

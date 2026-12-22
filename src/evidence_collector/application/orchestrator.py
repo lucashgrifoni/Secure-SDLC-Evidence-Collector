@@ -283,7 +283,7 @@ def run_pipeline(
     bundle = apply_profile(bundle, profile, cra_context=cra_context, fedramp_class=fedramp_class)
 
     ensure_directory(output_dir)
-    reports = export_report_set(bundle, output_dir)
+    reports = export_report_set(bundle, output_dir, inputs=report.sources)
 
     return BundleBuildResult(
         bundle=bundle,

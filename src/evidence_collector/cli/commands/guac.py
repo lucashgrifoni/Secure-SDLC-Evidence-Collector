@@ -54,7 +54,8 @@ def register(app: typer.Typer) -> None:
         bundle = load_bundle_or_exit(bundle_path, event="guac_failed")
 
         document = build_guac_collection(bundle)
-        write_atomic(output, json.dumps(document, indent=2, sort_keys=False))
+        text = json.dumps(document, indent=2, sort_keys=False)
+        write_atomic(output, text, inputs=[bundle_path])
 
         if is_json_logs():
             emit_event(
