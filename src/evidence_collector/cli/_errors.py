@@ -8,7 +8,7 @@ from rich.console import Console
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import is_json_logs
 from evidence_collector.cli._theme import install
-from evidence_collector.parsers._common import describe_failure
+from evidence_collector.parsers._common import ParseError, describe_failure
 
 error_console = install(Console(stderr=True))
 
@@ -19,7 +19,7 @@ def error_detail(exc: BaseException) -> str:
     A parser error caused by a pydantic error is reported as that error alone;
     callers that need the file name add it (see ``exceptions validate``).
     """
-    if isinstance(exc.__cause__, ValidationError):
+    if isinstance(exc, ParseError) and isinstance(exc.__cause__, ValidationError):
         exc = exc.__cause__
     return describe_failure(exc)
 

@@ -9,7 +9,7 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from evidence_collector.cli._builders import build_release
+from evidence_collector.cli._builders import CommitShaOption, build_release
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._render import render_ignored_artifacts, warn_outside_artifact_root
 from evidence_collector.cli._state import EVIDENCE_ADAPTER, console, is_json_logs
@@ -23,7 +23,7 @@ def register(app: typer.Typer) -> None:
     @app.command("collect")
     def cmd_collect(
         release_id: Annotated[str, typer.Option("--release-id", help="Release identifier")],
-        commit_sha: Annotated[str, typer.Option("--commit-sha", help="Commit SHA for the release")],
+        commit_sha: CommitShaOption,
         output_path: Annotated[
             Path, typer.Option("--output", help="Where to write the evidence file (JSON object)")
         ] = Path("evidence.json"),

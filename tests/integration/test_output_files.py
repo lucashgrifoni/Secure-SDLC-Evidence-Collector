@@ -8,37 +8,17 @@ import logging
 import os
 import shutil
 import stat
-import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from evidence_collector.cli.main import main
 from evidence_collector.exporters import _atomic
+from tests.conftest import Cli
 
 _SAMPLE = Path("examples/sample_release").resolve()
 _RELEASE = ["--release-id", "2026.04.10", "--commit-sha", "abcdef1234567890"]
 _IDENTITY = ["--application", "payments-api", "--repository", "acme/payments-api", *_RELEASE]
 _REFUSED = "is a file this command read, and the output would replace it"
-
-Cli = Callable[..., tuple[int, str, str]]
-
-
-@pytest.fixture
-def cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Cli:
-    """Run the console script in this process: `main` maps failures to exit codes."""
-
-    def run(*args: str | Path) -> tuple[int, str, str]:
-        monkeypatch.setattr(sys, "argv", ["sdlc-evidence", *map(str, args)])
-        with pytest.raises(SystemExit) as stopped:
-            main()
-        captured = capsys.readouterr()
-        code = stopped.value.code
-        assert isinstance(code, int)
-        return code, captured.out, " ".join(captured.err.split())
-
-    return run
 
 
 @pytest.fixture

@@ -53,20 +53,6 @@ def _waiver(directory: Path, name: str, exception_id: str) -> None:
 
 
 @pytest.mark.integration
-def test_the_verbose_hint_names_the_global_position() -> None:
-    result = _run("controls", "--catalog", "definitely-not-here.yaml")
-    assert result.returncode == 3
-    assert "sdlc-evidence --verbose <command>" in result.stderr
-
-
-@pytest.mark.integration
-def test_the_verbose_hint_is_omitted_when_verbose_is_already_on() -> None:
-    result = _run("--verbose", "controls", "--catalog", "definitely-not-here.yaml")
-    assert result.returncode == 3
-    assert "Re-run as" not in result.stderr
-
-
-@pytest.mark.integration
 def test_compare_names_the_bundle_it_could_not_read(
     tmp_path: Path, sample_release_root: Path
 ) -> None:

@@ -185,6 +185,24 @@ tool says about them does:
 - `exceptions validate` and `exceptions list` go on after a file they cannot
   open, and report it like a file they cannot parse. They stopped there.
 
+### Error messages
+
+The exit code of a bad input is still `3`. What the command prints changes, and
+so do `error_type` and `reason` in the `command_failed` event:
+
+- A control catalog that cannot be used is named, whatever is wrong with it, and
+  `error_type` is `ParseError`. It was `UnicodeDecodeError`, `RecursionError`,
+  `ValueError` or `ValidationError`, and only some of the messages had the file.
+- A rejected `--commit-sha` says what one looks like. That one and any other
+  rejected value of the application or the release are named by their option, and
+  `error_type` is `BadParameter`. It was a `ValidationError` about a field such
+  as `ReleaseContext.commit_sha`.
+- A file that cannot be read or written is reported without the class of the
+  exception in `reason`, and without the advice to run again with `--verbose`.
+- `--json-logs` after the command is still refused. The answer is an event on
+  stdout instead of text on stderr, and it says that the option goes before the
+  command.
+
 ## 4.3.4
 
 ### Opt-in profiles

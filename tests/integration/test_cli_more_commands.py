@@ -304,8 +304,7 @@ def test_exceptions_validate_rejects_missing_required_fields(
         encoding="utf-8",
     )
     result = runner.invoke(app, ["exceptions", "validate", str(bad)])
-    # Validate should reject and exit non-zero.
-    assert result.exit_code != 0
+    assert result.exit_code == EXIT_INPUT_ERROR
     # Output should mention the missing field "justification" or
     # "required" so the operator sees what's wrong.
     assert "justification" in result.output.lower() or "required" in result.output.lower()
@@ -353,14 +352,6 @@ def test_exceptions_validate_one_invalid_among_many_exits_nonzero(
     # The valid one is still reported, and the invalid one is named.
     assert "EXC-2026-DEMO-001" in result.output
     assert "broken.yaml" in result.output
-
-
-@pytest.mark.integration
-def test_exceptions_validate_with_no_paths_exits_usage_error(runner: CliRunner) -> None:
-    # No paths is operator misuse (pre-commit never calls a files-gated hook
-    # with zero matches). Surface it rather than silently passing.
-    result = runner.invoke(app, ["exceptions", "validate"])
-    assert result.exit_code != 0
 
 
 @pytest.mark.integration

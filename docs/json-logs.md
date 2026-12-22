@@ -1,7 +1,8 @@
 # JSON logs event reference
 
-`--json-logs`, or `SDLC_JSON_LOGS=1`, turns stdout into NDJSON: one JSON object
-per line, each with an `event` field. This page lists every event the CLI
+`sdlc-evidence --json-logs <command>`, or `SDLC_JSON_LOGS=1` in the
+environment, turns stdout into NDJSON: one JSON object per line, each with an
+`event` field. This page lists every event the CLI
 emits, the command that emits it and its payload keys. A unit test reads this
 table and fails when the code emits an event that is missing here, or when the
 table lists an event the code no longer emits.

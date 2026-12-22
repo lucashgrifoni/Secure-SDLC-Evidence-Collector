@@ -47,10 +47,10 @@ def _run(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    ("label", "args"),
+    ("named", "args"),
     [
         (
-            "short commit sha",
+            "--commit-sha must be",
             (
                 "run",
                 "--application",
@@ -64,7 +64,7 @@ def _run(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str
             ),
         ),
         (
-            "missing catalog",
+            "definitely-not-here.yaml",
             (
                 "run",
                 "--application",
@@ -79,11 +79,12 @@ def _run(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str
                 "definitely-not-here.yaml",
             ),
         ),
-        ("missing catalog on controls", ("controls", "--catalog", "definitely-not-here.yaml")),
+        ("definitely-not-here.yaml", ("controls", "--catalog", "definitely-not-here.yaml")),
     ],
+    ids=["short-commit-sha", "missing-catalog", "missing-catalog-on-controls"],
 )
-def test_unhandled_failure_exits_three_without_a_traceback(
-    label: str, args: tuple[str, ...], tmp_path: Path
+def test_a_bad_input_exits_three_without_a_traceback(
+    named: str, args: tuple[str, ...], tmp_path: Path
 ) -> None:
     # An existing (empty) input directory, so `run` reaches the failure under
     # test instead of stopping on "no evidence source was given".
@@ -94,11 +95,11 @@ def test_unhandled_failure_exits_three_without_a_traceback(
     )
     result = _run(*args, *extra)
 
-    assert result.returncode == 3, f"{label}: expected 3, got {result.returncode}"
+    assert result.returncode == 3
     combined = result.stdout + result.stderr
-    assert "Traceback" not in combined, f"{label}: raw traceback leaked to the user"
-    # And the user is told what to do about it.
-    assert "--verbose" in combined
+    assert "Traceback" not in combined
+    # And the user is told which input it was.
+    assert named in combined
 
 
 @pytest.mark.integration
@@ -273,4 +274,5 @@ def test_a_rejected_option_value_is_named_in_one_line(json_logs: bool, tmp_path:
     assert result.returncode == 3
     combined = result.stdout + result.stderr
     assert "errors.pydantic.dev" not in combined
-    assert "ReleaseContext.commit_sha: String should have at least 7 characters" in combined
+    assert "--commit-sha must be 7 to 64 hexadecimal characters; got 'xyz'" in combined
+    assert "ReleaseContext" not in combined
