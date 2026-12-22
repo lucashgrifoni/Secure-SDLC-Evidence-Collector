@@ -16,13 +16,12 @@ from pathlib import Path
 from typing import Annotated, cast
 
 import typer
-from pydantic import ValidationError
 
+from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._errors import report_error
-from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR, UNREADABLE_INPUT
+from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
-from evidence_collector.domain.models import EvidenceBundle
 from evidence_collector.exporters._atomic import write_all_or_nothing
 from evidence_collector.exporters.intoto import (
     PREDICATE_TYPE_NAMES,
@@ -97,19 +96,7 @@ def register(app: typer.Typer) -> None:
             )
             report_error(message, event="statement_failed", bundle=str(bundle_path))
             raise typer.Exit(code=EXIT_INPUT_ERROR)
-        try:
-            raw = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
-        except UNREADABLE_INPUT as exc:
-            if is_json_logs():
-                emit_event("statement_failed", bundle=str(bundle_path), reason=str(exc))
-            else:
-                report_error(f"Could not read {bundle_path}", exc)
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
-        try:
-            bundle = EvidenceBundle.model_validate(raw)
-        except ValidationError as exc:
-            report_error("Bundle does not match the current schema", exc, event="statement_failed")
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+        bundle = load_bundle_or_exit(bundle_path, event="statement_failed")
 
         # Safe cast: predicate_type was validated against the literal
         # set above; mypy needs the explicit narrowing.

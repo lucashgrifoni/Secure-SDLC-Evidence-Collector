@@ -14,13 +14,10 @@ from typing import Annotated
 from urllib.parse import quote_from_bytes
 
 import typer
-from pydantic import ValidationError
 
-from evidence_collector.cli._errors import report_error
-from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR, UNREADABLE_INPUT
+from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
-from evidence_collector.domain.models import EvidenceBundle
 from evidence_collector.exporters._atomic import write_atomic
 from evidence_collector.exporters.sarif_gaps import build_gap_sarif
 
@@ -52,19 +49,7 @@ def register(app: typer.Typer) -> None:
         ] = Path("gaps.sarif"),
     ) -> None:
         """Write one SARIF result per missing or partial control in BUNDLE_PATH."""
-        try:
-            raw = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
-        except UNREADABLE_INPUT as exc:
-            if is_json_logs():
-                emit_event("sarif_failed", bundle=str(bundle_path), reason=str(exc))
-            else:
-                report_error(f"Could not read {bundle_path}", exc)
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
-        try:
-            bundle = EvidenceBundle.model_validate(raw)
-        except ValidationError as exc:
-            report_error("Bundle does not match the current schema", exc, event="sarif_failed")
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+        bundle = load_bundle_or_exit(bundle_path, event="sarif_failed")
 
         document = build_gap_sarif(bundle, artifact_uri=_artifact_uri(bundle_path))
         write_atomic(output, json.dumps(document, indent=2))

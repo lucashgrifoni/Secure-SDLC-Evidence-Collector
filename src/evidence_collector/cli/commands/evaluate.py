@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
+import logging
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from evidence_collector.application.bundle_file import quote_keys, read_json
 from evidence_collector.application.orchestrator import BundleBuildResult, build_bundle
 from evidence_collector.cli._builders import build_application, build_release
 from evidence_collector.cli._errors import report_error
@@ -23,13 +24,52 @@ from evidence_collector.cli._render import (
     warn_outside_artifact_root,
 )
 from evidence_collector.cli._state import EVIDENCE_ADAPTER
-from evidence_collector.domain.models import CollectionError
+from evidence_collector.collectors.local import LocalArtifactCollector, deduplicate_evidence
+from evidence_collector.domain.models import CollectionError, NormalizedEvidence
 from evidence_collector.exporters import ensure_directory, export_report_set
 from evidence_collector.scoring import (
     DEFAULT_EPSS_PERCENTILE_THRESHOLD,
     RiskMode,
     RiskThresholds,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[CollectionError]]:
+    """Return the evidence `collect` wrote to ``path`` and the inputs it could not read.
+
+    `collect` writes an object with both. A bare list is what earlier versions
+    wrote and is still accepted, but it can say nothing about failed inputs, so
+    a bundle built from one must not claim there were none.
+    """
+    if path.is_dir():
+        raise IsADirectoryError(
+            "it is a directory; pass the JSON file that `collect --output` wrote"
+        )
+    data = read_json(path)
+    if not isinstance(data, dict):
+        return EVIDENCE_ADAPTER.validate_python(data), []
+    # Defaulting a missing key to an empty list turned `{}` or a typo into a
+    # release verdict built from no evidence at all.
+    if "evidence" not in data:
+        raise ValueError(
+            "the object has no `evidence` key; `collect --output` writes one, "
+            "and a bare JSON list is also accepted"
+        )
+    unknown = data.keys() - {"evidence", "collection_errors"}
+    if unknown:
+        logger.warning(
+            "%s: ignored the top-level key(s) %s. Only `evidence` and `collection_errors` are read.",
+            path,
+            quote_keys(unknown),
+        )
+    try:
+        raw_errors = list(data.get("collection_errors", []))
+    except TypeError:
+        raise ValueError("`collection_errors` must be a list") from None
+    evidence = EVIDENCE_ADAPTER.validate_python(data["evidence"])
+    return evidence, [CollectionError.model_validate(entry) for entry in raw_errors]
 
 
 def evaluate(
@@ -71,36 +111,21 @@ def evaluate(
         raise typer.BadParameter(
             f"--risk-mode must be 'off' or 'epss-weighted'; got '{risk_mode}'."
         )
-    if evidence_path.is_dir():
-        report_error(
-            f"Invalid evidence file {evidence_path}: it is a directory; pass the JSON file "
-            "that `collect --output` wrote",
-            event="evaluate_failed",
-        )
-        raise typer.Exit(code=EXIT_INPUT_ERROR)
     try:
-        data = json.loads(evidence_path.read_text(encoding="utf-8-sig"))
-        # `collect` writes an envelope carrying the evidence and the inputs it
-        # could not read. A bare list is what earlier versions wrote and is
-        # still accepted — but it can say nothing about failed inputs, so a
-        # bundle built from one must not claim there were none.
-        if isinstance(data, dict):
-            # Defaulting a missing key to an empty list turned `{}` or a typo
-            # into a release verdict built from no evidence at all.
-            if "evidence" not in data:
-                raise ValueError(
-                    "the object has no `evidence` key; `collect --output` writes one, "
-                    "and a bare JSON list is also accepted"
-                )
-            raw_evidence = data["evidence"]
-            raw_errors = data.get("collection_errors", [])
-        else:
-            raw_evidence = data
-            raw_errors = []
-        evidence = EVIDENCE_ADAPTER.validate_python(raw_evidence)
-        collection_errors = [CollectionError.model_validate(entry) for entry in raw_errors]
+        evidence, collection_errors = _read_evidence_file(evidence_path)
+        # The same artifact can reach the file twice, for example when the
+        # output of two CI jobs is merged. `run` keeps one record; so does this.
+        evidence, collisions = deduplicate_evidence(evidence)
+        if collisions:
+            raise ValueError("; ".join(collision.reason for collision in collisions))
     except UNREADABLE_INPUT as exc:
-        report_error(f"Invalid evidence file {evidence_path}", exc, event="evaluate_failed")
+        report_error(
+            f"Invalid evidence file {evidence_path}",
+            exc,
+            event="evaluate_failed",
+            evidence=str(evidence_path),
+            error_type=type(exc).__name__,
+        )
         raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
 
     app_ = build_application(application, repository, environment, owner_team)
@@ -112,8 +137,6 @@ def evaluate(
         # de-duplicates a waiver supplied through two directories, records an
         # unreadable one as a collection error instead of crashing, and strips
         # paths. Only the exceptions directories are handed to it.
-        from evidence_collector.collectors.local import LocalArtifactCollector
-
         warn_outside_artifact_root(list(exceptions_dir), artifact_root)
         waiver_report = LocalArtifactCollector(
             release=release, exceptions_dirs=list(exceptions_dir), artifact_root=artifact_root
@@ -127,7 +150,7 @@ def evaluate(
     bundle, _ = build_bundle(
         app_,
         release,
-        list(evidence),
+        evidence,
         catalog_path=catalog_path,
         exceptions=exceptions,
         risk_mode=RiskMode(risk_mode),

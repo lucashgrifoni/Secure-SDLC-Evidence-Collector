@@ -144,6 +144,57 @@ def _same_evidence_apart_from_path(first: NormalizedEvidence, second: Normalized
     )
 
 
+def deduplicate_evidence(
+    evidence: list[NormalizedEvidence],
+) -> tuple[list[NormalizedEvidence], list[LocalCollectionError]]:
+    """Collapse records that describe the same evidence found twice.
+
+    ``evidence_id`` is a digest of the artifact's content hash plus its
+    tool and release context, so the *same bytes* supplied at two paths
+    produce the same id — two CI jobs uploading one scanner's SARIF into
+    their own folder is enough. Nothing rejected that: the bundle carried
+    two records under one id, and `evidence_refs` stopped identifying a
+    single record, in a tool whose entire product is traceability. A
+    consumer doing the obvious ``{e.evidence_id: e for e in evidence}``
+    silently kept whichever came last.
+
+    Two records sharing an id are the same evidence and differ only in
+    where it was read from, so the first (walk order is deterministic) is
+    kept and the duplicate path is recorded on it.
+
+    If they differ in substance, that is not a duplicate supply but a
+    genuine id collision — dropping one would lose real evidence, so it
+    is returned as an error and both are kept for the model to reject.
+    """
+    kept: dict[str, NormalizedEvidence] = {}
+    order: list[str] = []
+    collisions: list[NormalizedEvidence] = []
+    errors: list[LocalCollectionError] = []
+    for item in evidence:
+        first = kept.get(item.evidence_id)
+        if first is None:
+            kept[item.evidence_id] = item
+            order.append(item.evidence_id)
+            continue
+        if _same_evidence_apart_from_path(first, item):
+            logger.info(
+                "Ignoring duplicate evidence %s: %s is the same artifact already ingested from %s",
+                item.evidence_id,
+                _artifact_location(item),
+                _artifact_location(first),
+            )
+            continue
+        reason = (
+            f"evidence id {item.evidence_id} was derived for two different "
+            f"records ({_artifact_location(first)} and {_artifact_location(item)}); "
+            "the bundle cannot reference either one unambiguously"
+        )
+        logger.debug("%s", reason)
+        errors.append(LocalCollectionError(path=Path(_artifact_location(item)), reason=reason))
+        collisions.append(item)
+    return [kept[key] for key in order] + collisions, errors
+
+
 @dataclass
 class LocalCollectionReport:
     evidence: list[NormalizedEvidence] = field(default_factory=list)
@@ -371,7 +422,8 @@ class LocalArtifactCollector:
         for file_path in self._walk_once(self._exceptions_dirs, report):
             report.inspected_files += 1
             self._ingest_exception(file_path, report)
-        report.evidence = self._deduplicate_evidence(report.evidence, report)
+        report.evidence, collisions = deduplicate_evidence(report.evidence)
+        report.errors.extend(collisions)
         report.exceptions = self._deduplicate_exceptions(report.exceptions, report)
         return report
 
@@ -428,59 +480,6 @@ class LocalArtifactCollector:
             logger.debug("%s", reason)
             self._record_error(report, Path(exception.exception_id), reason)
         return [kept[key] for key in order]
-
-    @staticmethod
-    def _deduplicate_evidence(
-        evidence: list[NormalizedEvidence], report: LocalCollectionReport
-    ) -> list[NormalizedEvidence]:
-        """Collapse records that describe the same evidence found twice.
-
-        ``evidence_id`` is a digest of the artifact's content hash plus its
-        tool and release context, so the *same bytes* supplied at two paths
-        produce the same id — two CI jobs uploading one scanner's SARIF into
-        their own folder is enough. Nothing rejected that: the bundle carried
-        two records under one id, and `evidence_refs` stopped identifying a
-        single record, in a tool whose entire product is traceability. A
-        consumer doing the obvious ``{e.evidence_id: e for e in evidence}``
-        silently kept whichever came last.
-
-        Two records sharing an id are the same evidence and differ only in
-        where it was read from, so the first (walk order is deterministic) is
-        kept and the duplicate path is recorded on it.
-
-        If they differ in substance, that is not a duplicate supply but a
-        genuine id collision — dropping one would lose real evidence, so it
-        is reported instead and both are kept for the model to reject.
-        """
-        kept: dict[str, NormalizedEvidence] = {}
-        order: list[str] = []
-        collisions: list[NormalizedEvidence] = []
-        for item in evidence:
-            first = kept.get(item.evidence_id)
-            if first is None:
-                kept[item.evidence_id] = item
-                order.append(item.evidence_id)
-                continue
-            if _same_evidence_apart_from_path(first, item):
-                logger.info(
-                    "Ignoring duplicate evidence %s: %s is the same artifact already "
-                    "ingested from %s",
-                    item.evidence_id,
-                    _artifact_location(item),
-                    _artifact_location(first),
-                )
-                continue
-            reason = (
-                f"evidence id {item.evidence_id} was derived for two different "
-                f"records ({_artifact_location(first)} and {_artifact_location(item)}); "
-                "the bundle cannot reference either one unambiguously"
-            )
-            logger.debug("%s", reason)
-            report.errors.append(
-                LocalCollectionError(path=Path(_artifact_location(item)), reason=reason)
-            )
-            collisions.append(item)
-        return [kept[key] for key in order] + collisions
 
     def _ingest_exception(self, file_path: Path, report: LocalCollectionReport) -> None:
         suffix = file_path.suffix.lower()

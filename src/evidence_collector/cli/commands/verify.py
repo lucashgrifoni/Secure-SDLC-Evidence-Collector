@@ -14,14 +14,16 @@ on drift so it can be wired into CI as a hard gate.
 from __future__ import annotations
 
 import re
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from evidence_collector.application.integrity import structural_sha256
+from evidence_collector.cli._bundle_io import read_bundle_or_exit
 from evidence_collector.cli._errors import report_error
-from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR, UNREADABLE_INPUT
+from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 
@@ -74,16 +76,9 @@ def register(app: typer.Typer) -> None:
                 bundle=str(bundle_path),
             )
             raise typer.Exit(code=EXIT_INPUT_ERROR)
-        try:
-            actual = structural_sha256(bundle_path, validate_schema=True)
-        except UNREADABLE_INPUT as exc:
-            report_error(
-                f"Could not read or validate {bundle_path} against the bundle schema",
-                exc,
-                event="verify_failed",
-                bundle=str(bundle_path),
-            )
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+        actual = read_bundle_or_exit(
+            bundle_path, partial(structural_sha256, validate_schema=True), event="verify_failed"
+        )
 
         if expected is None:
             if is_json_logs():

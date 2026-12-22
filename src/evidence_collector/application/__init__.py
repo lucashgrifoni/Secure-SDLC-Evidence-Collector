@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from evidence_collector.application.bundle_file import load_bundle
 from evidence_collector.application.compare import (
     BundleComparison,
     ControlDelta,
     compare_bundles,
-    load_bundle,
 )
 from evidence_collector.application.orchestrator import (
     BundleBuildResult,

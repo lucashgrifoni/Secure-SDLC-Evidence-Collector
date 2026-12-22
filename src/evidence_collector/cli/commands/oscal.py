@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 
+from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._errors import report_error
-from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR, UNREADABLE_INPUT
+from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.exporters._atomic import write_atomic
@@ -101,32 +101,16 @@ def register(app: typer.Typer) -> None:
             _write_or_echo(payload, output_path, label="OSCAL Catalog")
             return
 
-        if bundle_path is None or not bundle_path.is_file():
-            report_error(
-                "--bundle is required and must exist for --kind assessment-results",
-                event="oscal_failed",
-            )
+        if bundle_path is None:
+            report_error("--bundle is required for --kind assessment-results", event="oscal_failed")
             raise typer.Exit(code=EXIT_INPUT_ERROR)
 
-        from evidence_collector.domain.models import EvidenceBundle
         from evidence_collector.exporters.oscal import (
             OscalControlTokenCollisionError,
             export_oscal_assessment_results,
         )
 
-        try:
-            raw = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
-            bundle = EvidenceBundle.model_validate(raw)
-        # Both clauses hang off one `try` here, and `ValidationError` is a
-        # `ValueError` subclass, so it has to be matched before the broader
-        # tuple or a schema mismatch gets reported as an unreadable file.
-        except ValidationError as exc:
-            report_error("Bundle does not match the current schema", exc, event="oscal_failed")
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
-        except UNREADABLE_INPUT as exc:
-            report_error(f"Could not read {bundle_path}", exc, event="oscal_failed")
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
-
+        bundle = load_bundle_or_exit(bundle_path, event="oscal_failed")
         try:
             results = export_oscal_assessment_results(bundle)
         except OscalControlTokenCollisionError as exc:

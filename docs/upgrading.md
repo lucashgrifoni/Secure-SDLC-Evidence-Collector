@@ -6,6 +6,42 @@ top. [CHANGELOG.md](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collec
 lists every change. The [4.0.0](#400) and [3.0.0](#300) migrations are at the
 end of this page.
 
+## 4.4.0
+
+### Commands that read a bundle
+
+`vex`, `sarif`, `statement`, `guac`, `enrich`, `oscal`, `verify` and `compare`
+now load the bundle through the same code, so a bundle they cannot use is
+reported the same way by all of them. The exit code is still `3`, and the
+digests that `verify` and `statement` compute do not change.
+
+- Under `--json-logs` the `<command>_failed` event of a bundle that could not be
+  loaded always carries `bundle`, `error_type` and `reason`. `error_type` is
+  new; `bundle` was missing in `oscal` and `compare`, and for a schema mismatch
+  in `vex`, `sarif`, `statement` and `guac`.
+- `reason` starts with `Could not read <path>:` or
+  `Bundle <path> does not match the current schema:`. `vex`, `sarif`,
+  `statement`, `guac` and `enrich` gave only the parser message for an
+  unreadable file, and `verify` and `compare` used texts of their own.
+- `oscal --kind assessment-results --bundle` with a path that does not exist
+  names that path instead of saying that `--bundle` must exist.
+- A bundle or an evidence file that repeats a key inside one JSON object is
+  still accepted, and the last value is still the one used. It now logs a
+  warning that names the key.
+
+### `evaluate` and `bundle`
+
+- An evidence file with the same record twice, for example two `collect`
+  outputs merged into one, is evaluated with one copy, as `run` does. It used
+  to exit `3`. Two different records under one evidence id still exit `3`.
+- `collection_errors` that is not a list, and two records under one id, are
+  reported as `evaluate_failed` with the file name. They were a bare
+  `TypeError` and `ValidationError` under `command_failed`.
+- A top-level key other than `evidence` and `collection_errors` is still
+  ignored, and now logs a warning: a misspelled `collection_errors` used to
+  produce a bundle that recorded no failure at all.
+- The `evaluate_failed` event also carries `evidence` and `error_type`.
+
 ## 4.3.4
 
 ### Opt-in profiles
