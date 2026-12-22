@@ -13,6 +13,7 @@ files via the ``--epss-feed`` and ``--kev-feed`` CLI flags.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -26,6 +27,9 @@ from evidence_collector.intelligence.epss import EpssFeed
 from evidence_collector.intelligence.kev import KevFeed
 
 DEFAULT_TOP_RISK_LIMIT = 5
+
+# `cve_ids` holds what the scanner wrote, so it can be any text.
+_CVE_ID = re.compile(r"CVE-[0-9]{4}-[0-9]{4,}")
 
 
 @dataclass(frozen=True)
@@ -194,7 +198,7 @@ def enrich_bundle(
 
     # A CVE that several scanners report counts once.
     ids = {cid.upper() for e in enriched_evidence for cid in e.cve_ids}
-    cves = {cid for cid in ids if cid.startswith("CVE-")}
+    cves = {cid for cid in ids if _CVE_ID.fullmatch(cid)}
     intelligence = [
         e.vulnerability_intelligence for e in enriched_evidence if e.vulnerability_intelligence
     ]

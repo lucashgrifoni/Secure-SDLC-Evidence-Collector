@@ -249,6 +249,25 @@ def test_a_long_list_of_unscored_cves_is_cut(tmp_path: Path, sample_release_root
     assert "CVE-2026-0006" not in output
 
 
+def test_text_that_only_starts_like_a_cve_id_never_reaches_the_console(
+    tmp_path: Path, sample_release_root: Path
+) -> None:
+    """A scanner report can hold any text as an id.
+
+    A line break in one would let a report give commands to the CI log
+    (`::add-mask::`), and an escape sequence would let it rewrite the terminal.
+    """
+    ids = ["CVE-2026-0001", "CVE-2026-0002\n::add-mask::x", "CVE-2026-0003\x1b[2J"]
+    bundle = _bundle(tmp_path, sample_release_root, ids)
+    epss, _ = _feeds(tmp_path)
+
+    output = _enrich(bundle, *epss)
+
+    assert "No EPSS score for 1 of 1 CVEs: CVE-2026-0001\n" in output
+    assert "::add-mask::" not in output
+    assert "\x1b" not in output
+
+
 def test_nothing_is_said_about_epss_when_every_cve_has_a_score_or_no_feed_was_given(
     tmp_path: Path, sample_release_root: Path
 ) -> None:
