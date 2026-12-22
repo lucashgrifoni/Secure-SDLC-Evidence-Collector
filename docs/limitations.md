@@ -720,9 +720,20 @@ one directory do not block each other. The lock is advisory, local to the
 filesystem and unverified on network shares.
 
 A process killed mid-write (`kill -9`, the OOM killer, a CI timeout) leaves its
-lock behind, and every later write of that file exits 3 until it is removed.
-Confirm that no sdlc-evidence process is still running (the lock records `pid`,
-`host` and `started`), then **delete only the lock file** named in the error.
+lock behind. The next writer on the same machine takes it over and logs a
+warning with the `pid`, `host` and `started` of the process that ended. It can
+tell because a running writer also holds a lock of the operating system on the
+file, which the system drops when the process ends.
+
+The write exits 3, as if the other writer were running, when the lock
+
+- was written on another machine, or in a container with another host name;
+- was written by version 4.3.x or older;
+- is on a filesystem without such locks;
+- is empty, because its process was killed in the instant it created the file.
+
+In these cases confirm that no sdlc-evidence process is still running, then
+**delete only the lock file** named in the error.
 Never delete the output files: if one is missing, the `.<name>~o??????` file
 beside it holds the previous output and is restored by renaming it back. See
 [migration and limits](evidence-profile-migration.md#output-locking-and-recovery).

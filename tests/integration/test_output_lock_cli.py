@@ -1,4 +1,4 @@
-"""A stale output lock must stop the CLI with exit 3 and say how to recover.
+"""A lock that names no writer must stop the CLI with exit 3 and say how to recover.
 
 Real subprocesses on purpose: exit 3 for an unhandled OSError is decided in
 `main()`, which Typer's `CliRunner` never executes.
