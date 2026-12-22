@@ -44,8 +44,8 @@ The working flow is `run --risk-mode epss-weighted`, then
 `release_status` under the mode recorded in the bundle (a bundle built with the
 default `off` keeps its verdict). `enrich` exits `0` either way, so gate on the
 enriched bundle's `summary.release_status`, or pass its evidence to
-`evaluate --risk-mode epss-weighted`. Details in
-[limitations §14](limitations.md).
+`evaluate --risk-mode epss-weighted`. `enrich` also names the CVEs that the EPSS
+feed has no score for. Details in [limitations §14](limitations.md).
 
 ## Release context (required on `run`)
 

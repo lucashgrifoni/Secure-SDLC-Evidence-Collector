@@ -99,6 +99,27 @@ digests that `verify` and `statement` compute do not change.
   produce a bundle that recorded no failure at all.
 - The `evaluate_failed` event also carries `evidence` and `error_type`.
 
+### EPSS and KEV feeds, and control catalogs
+
+`enrich` attaches the same intelligence and reaches the same verdict for the
+same feeds. What it reports changes:
+
+- `cves_in_kev` in the `enrich_completed` event, and `kev=` on the console,
+  count a CVE once. A CVE that three scanners reported counted three times, so
+  the number could be higher than `distinct_cves`.
+- `distinct_cves` in the event, and `cves=` on the console, count only CVE ids.
+  Other ids in `cve_ids`, such as `GHSA-`, were counted too.
+- The console names CVEs that the EPSS feed has no score for, and the event says
+  how many there are in `cves_without_epss`.
+- The log warns about an EPSS feed with CVE rows that cannot be read, and about
+  one that does not end with a newline, which is how a cut plain CSV looks. The
+  rest of the feed is used, as before.
+
+Three inputs have a size limit and end the command with exit `3` past it: 50 MB
+for an EPSS feed once decompressed, 25 MB for a KEV catalog, and 25 MB for a
+control catalog given with `--catalog`. On 22 December 2026 the published EPSS
+feed had 13 MB decompressed and the KEV catalog 2 MB.
+
 ## 4.3.4
 
 ### Opt-in profiles

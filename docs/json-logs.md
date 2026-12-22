@@ -55,10 +55,14 @@ example `FileNotFoundError` or `JSONDecodeError`.
 | `guac_failed` | `guac` | Load failure. Exits `3`. | `bundle`, `error_type`, `reason` |
 | `oscal_emitted` | `oscal` | The OSCAL document was produced | `kind`; `document` when printed to stdout, `output` when written with `--output` |
 | `oscal_failed` | `oscal` | `--kind assessment-results` without `--bundle`, load failure, or control ids that collide once rendered as OSCAL. Exits `3`. | `reason`; `bundle` and `error_type` for a load failure |
-| `enrich_completed` | `enrich` | The bundle was enriched | `bundle`, `evidence_enriched`, `evidence_with_cves`, `distinct_cves`, `cves_in_kev`, `epss_feed_date`, `kev_feed_date`, `risk_mode`, `release_status`, `reports_regenerated`, `reports_left_alone` |
+| `enrich_completed` | `enrich` | The bundle was enriched | `bundle`, `evidence_enriched`, `evidence_with_cves`, `distinct_cves`, `cves_in_kev`, `cves_without_epss`, `epss_feed_date`, `kev_feed_date`, `risk_mode`, `release_status`, `reports_regenerated`, `reports_left_alone` |
 | `enrich_skipped` | `enrich` | Neither `--epss-feed` nor `--kev-feed` was given; the bundle is left unchanged | `reason`, `bundle` |
 | `enrich_reports_left_alone` | `enrich` | `report.md` or `summary.html` in the output directory belong to the input bundle and were not regenerated; write `--output` to another directory to get new ones | `reason` |
 | `enrich_failed` | `enrich` | Load failure, an unknown recorded risk mode, or a feed that could not be used. Exits `3`. | `reason`; `bundle` and `error_type` for a load failure; `bundle` for the risk mode; `feed` and `feed_kind` for a feed |
+
+In `enrich_completed`, `distinct_cves`, `cves_in_kev` and `cves_without_epss`
+count each CVE once, however many evidence records have it. `cves_without_epss`
+is `null` without `--epss-feed`.
 
 ## Inspection and comparison
 

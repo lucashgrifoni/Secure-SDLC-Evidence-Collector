@@ -201,6 +201,9 @@ def register(app: typer.Typer) -> None:
                 evidence_with_cves=report.evidence_with_cves,
                 distinct_cves=report.distinct_cves,
                 cves_in_kev=report.cves_in_kev,
+                cves_without_epss=(
+                    None if report.cves_without_epss is None else len(report.cves_without_epss)
+                ),
                 epss_feed_date=report.epss_feed_date,
                 kev_feed_date=report.kev_feed_date,
                 risk_mode=assessment.mode if assessment else "off",
@@ -217,6 +220,9 @@ def register(app: typer.Typer) -> None:
                 f"feeds: epss={escape(report.epss_feed_date or 'absent')} "
                 f"kev={escape(report.kev_feed_date or 'absent')}"
             )
+            if report.cves_without_epss:
+                line = _unscored_line(report.cves_without_epss, report.distinct_cves)
+                console.print(f"[status.warn]{escape(line)}[/status.warn]", soft_wrap=True)
             if assessment is not None:
                 console.print(
                     f"risk mode {assessment.mode}: "
@@ -233,6 +239,12 @@ def register(app: typer.Typer) -> None:
                     event="enrich_reports_left_alone",
                 )
             console.print(f"bundle.json → {destination}")
+
+
+def _unscored_line(cves: list[str], total: int) -> str:
+    shown = 5
+    more = f" and {len(cves) - shown} more" if len(cves) > shown else ""
+    return f"No EPSS score for {len(cves)} of {total} CVEs: {', '.join(cves[:shown])}{more}"
 
 
 _REPORT_RENDERERS = {"report.md": bundle_to_markdown, "summary.html": bundle_to_html}

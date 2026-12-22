@@ -123,6 +123,19 @@ def test_failure_is_reported_as_ndjson_under_json_logs() -> None:
 
 
 @pytest.mark.integration
+def test_a_catalog_past_the_size_limit_exits_three(tmp_path: Path) -> None:
+    catalog = tmp_path / "catalog.yaml"
+    catalog.write_bytes(b"# padding\n" * 2_700_000)
+
+    result = _run("controls", "--catalog", str(catalog))
+
+    combined = result.stdout + result.stderr
+    assert result.returncode == 3
+    assert "safety cap" in combined
+    assert "Traceback" not in combined
+
+
+@pytest.mark.integration
 def test_verdict_exit_codes_are_untouched(tmp_path: Path, sample_release_root: Path) -> None:
     """The guard must not swallow the verdict codes it exists to protect.
 
