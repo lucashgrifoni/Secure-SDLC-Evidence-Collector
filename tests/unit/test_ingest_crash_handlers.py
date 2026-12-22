@@ -23,7 +23,9 @@ from pathlib import Path
 import pytest
 
 from evidence_collector.collectors.local import LocalArtifactCollector, LocalCollectionReport
+from evidence_collector.domain.enums import ConfidenceLevel, EvidenceStatus
 from evidence_collector.domain.models import ReleaseContext
+from evidence_collector.normalizers import normalize_garak
 from evidence_collector.parsers._common import ParseError, load_yaml_or_json
 from evidence_collector.parsers._intoto import decode_b64_statement
 from evidence_collector.parsers.attestation import parse_attestation
@@ -240,16 +242,20 @@ def test_garak_integer_too_large_for_a_float_is_not_fatal(tmp_path: Path, field:
     ["[" * 60_000 + "]" * 60_000, '{"n": ' + "9" * 5000 + "}"],
     ids=["deeply-nested", "overlong-int"],
 )
-def test_garak_skips_a_garbled_record_as_its_docstring_promises(
-    tmp_path: Path, garbled: str
-) -> None:
+def test_garak_leaves_a_garbled_record_out_and_says_so(tmp_path: Path, garbled: str) -> None:
     path = tmp_path / "garak.report.jsonl"
     path.write_text(
-        garbled + "\n" + '{"entry_type": "digest", "probe": "p.b", "attempts": 4, "hits": 1}\n',
+        garbled + "\n" + '{"entry_type": "digest", "probe": "p.b", "attempts": 4, "hits": 0}\n',
         encoding="utf-8",
     )
     parsed = parse_garak(path)
     assert [p.probe for p in parsed.probes] == ["p.b"]
+    # The probe that was read is clean. The line that was not may have held a
+    # hit, so the report must not pass.
+    assert parsed.unreadable == "1 of 2 lines could not be read as JSON records (line 1)"
+    evidence = normalize_garak(parsed, _release())
+    assert evidence.status == EvidenceStatus.INVALID
+    assert evidence.confidence == ConfidenceLevel.LOW
 
 
 # ---------------------------------------------------------------------------

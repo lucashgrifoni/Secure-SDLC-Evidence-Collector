@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
@@ -23,6 +24,9 @@ MAX_INPUT_BYTES = 25 * 1024 * 1024  # 25 MB; protects against accidental huge in
 #: few hundred units; the classic billion-laughs file adds ten per level and
 #: passes the limit at six levels while still under a kilobyte on disk.
 MAX_YAML_ALIAS_EXPANSION = 1_000_000
+
+#: How many unreadable line numbers a reason spells out.
+_LINES_SHOWN = 5
 
 
 class ParseError(ValueError):
@@ -113,6 +117,56 @@ def load_json(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ParseError(f"Expected top-level JSON object in {path}, got {type(data).__name__}")
     return data
+
+
+@dataclass(frozen=True)
+class JsonLines:
+    """The records of a JSON Lines document, and the lines that hold none.
+
+    ``unreadable`` has the 1-based numbers of the lines that are not a JSON
+    object. Blank lines count as neither.
+    """
+
+    records: list[dict[str, Any]]
+    unreadable: list[int]
+
+    def unreadable_reason(self) -> str | None:
+        """Say which lines were left out, or None when every line was read."""
+        if not self.unreadable:
+            return None
+        shown = ", ".join(str(number) for number in self.unreadable[:_LINES_SHOWN])
+        more = len(self.unreadable) - _LINES_SHOWN
+        if more > 0:
+            shown += f" and {more} more"
+        total = len(self.records) + len(self.unreadable)
+        noun = "line" if len(self.unreadable) == 1 else "lines"
+        return (
+            f"{len(self.unreadable)} of {total} lines could not be read as JSON records "
+            f"({noun} {shown})"
+        )
+
+
+def split_json_lines(lines: Iterable[str]) -> JsonLines:
+    """Read one JSON object per line and keep the numbers of the other lines.
+
+    ``json.loads`` raises more than JSONDecodeError: deep nesting exhausts the
+    stack (RecursionError), and an integer past CPython's 4300-digit limit is a
+    bare ValueError. Such a line is as unreadable as one cut in half.
+    """
+    records: list[dict[str, Any]] = []
+    unreadable: list[int] = []
+    for number, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except (RecursionError, ValueError):
+            record = None
+        if isinstance(record, dict):
+            records.append(record)
+        else:
+            unreadable.append(number)
+    return JsonLines(records=records, unreadable=unreadable)
 
 
 class YamlAliasExpansionError(yaml.YAMLError):

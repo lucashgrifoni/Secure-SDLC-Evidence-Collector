@@ -8,6 +8,26 @@ end of this page.
 
 ## 4.4.0
 
+### garak reports
+
+Every report garak writes was recorded as `passed` with high confidence,
+whatever garak concluded, because the parser looked for fields that no garak
+version writes. The verdict now comes from garak's own `eval` records, so
+`AI-PROMPT-INJ` in `catalog-ai.yaml` can change for the same report.
+
+- A probe with a hit makes the evidence `failed`.
+- A report with no hit that does not cover the whole run is `invalid`: the run
+  was interrupted, a line could not be read, or a detector evaluated no output
+  of a probe.
+  The summary and `metadata.incomplete` say why, and an unreadable line is also
+  listed in `collection_errors`.
+- `metadata.probes[].attempts` and `metadata.total_attempts` count the outputs
+  garak evaluated. Each attempt used to be counted twice.
+- The evidence names the model under test in `subject_ref` and
+  `metadata.ai_model_id`, and its `evidence_id` changes with it.
+- Bundles with a garak report get new structural digests. Re-pin
+  `verify --expected` after regenerating them.
+
 ### Commands that read a bundle
 
 `vex`, `sarif`, `statement`, `guac`, `enrich`, `oscal`, `verify` and `compare`

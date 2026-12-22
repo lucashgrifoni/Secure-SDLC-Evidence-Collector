@@ -685,6 +685,8 @@ class LocalArtifactCollector:
                 report.evidence.append(
                     normalize_garak(parsed_garak, self._release, artifact_root=self._artifact_root)
                 )
+                if parsed_garak.unreadable:
+                    self._record_error(report, file_path, parsed_garak.unreadable)
                 return
             if _looks_like_lm_eval(file_path):
                 parsed_lm = parse_lm_eval(file_path)
