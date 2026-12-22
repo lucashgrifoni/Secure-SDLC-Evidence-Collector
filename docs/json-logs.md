@@ -33,26 +33,32 @@ or `null` where the text says so.
 | `artifact_root_mismatch` | `run`, `collect`, `evaluate` | `--artifact-root` does not exist or does not contain an input directory, so absolute paths stay in the output | `artifact_root`, `root_exists`, `outside` |
 | `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output` |
 | `run_failed` | `run` | `run` could not produce a bundle, for example no evidence source or no input directory that exists. Exits `3`. | `reason` |
-| `evaluate_failed` | `evaluate`, `bundle` | The evidence file is a directory, or could not be read or validated. Exits `3`. | `reason` |
+| `evaluate_failed` | `evaluate`, `bundle` | The evidence file is a directory, could not be read or validated, or holds two different records under one evidence id. Exits `3`. | `reason`, `evidence` (the path as given), `error_type` |
 
 ## Exports from a bundle
+
+Every command that reads a bundle reports a bundle it cannot use with the same
+keys, called *load failure* below: `bundle` (the path as given), `error_type`
+and `reason`. `error_type` is `ValidationError` when the file is JSON that does
+not match the bundle schema, and the class of the read error otherwise, for
+example `FileNotFoundError` or `JSONDecodeError`.
 
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
 | `vex_emitted` | `vex` | The OpenVEX document was written | `bundle`, `output`, `statements`, `consumed`, `skipped`, `policy` |
-| `vex_failed` | `vex` | Exits `3`. The bundle could not be read (`bundle`, `reason`), it is JSON that does not match the bundle schema (`reason` only), or a `--consume` source disagrees with the bundle under `--policy fail` (`bundle`, `policy`, `reason`, and no file is written). | `reason`; `bundle` except for a schema mismatch; `policy` only for a merge conflict |
+| `vex_failed` | `vex` | Exits `3`. Load failure, or a `--consume` source disagrees with the bundle under `--policy fail` (no file is written). | `bundle`, `reason`; `error_type` for a load failure; `policy` for a merge conflict |
 | `statement_emitted` | `statement` | The in-toto Statement was written | `bundle`, `statement`, `envelope`, `predicate_type`, `predicate_type_name` |
-| `statement_failed` | `statement` | Unknown `--predicate-type`, or the bundle could not be read or does not match the bundle schema. Exits `3`. | `reason`; `bundle` except for a schema mismatch |
+| `statement_failed` | `statement` | Unknown `--predicate-type`, or load failure. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
 | `sarif_emitted` | `sarif` | The SARIF file was written | `bundle`, `output`, `results` |
-| `sarif_failed` | `sarif` | The bundle could not be read or does not match the bundle schema. Exits `3`. | `reason`; `bundle` except for a schema mismatch |
+| `sarif_failed` | `sarif` | Load failure. Exits `3`. | `bundle`, `error_type`, `reason` |
 | `guac_emitted` | `guac` | The GUAC collector container was written | `bundle`, `output`, `documents` |
-| `guac_failed` | `guac` | The bundle could not be read or does not match the bundle schema. Exits `3`. | `reason`; `bundle` except for a schema mismatch |
+| `guac_failed` | `guac` | Load failure. Exits `3`. | `bundle`, `error_type`, `reason` |
 | `oscal_emitted` | `oscal` | The OSCAL document was produced | `kind`; `document` when printed to stdout, `output` when written with `--output` |
-| `oscal_failed` | `oscal` | `--kind assessment-results` without an existing `--bundle`, an unreadable or invalid bundle, or control ids that collide once rendered as OSCAL. Exits `3`. | `reason` |
+| `oscal_failed` | `oscal` | `--kind assessment-results` without `--bundle`, load failure, or control ids that collide once rendered as OSCAL. Exits `3`. | `reason`; `bundle` and `error_type` for a load failure |
 | `enrich_completed` | `enrich` | The bundle was enriched | `bundle`, `evidence_enriched`, `evidence_with_cves`, `distinct_cves`, `cves_in_kev`, `epss_feed_date`, `kev_feed_date`, `risk_mode`, `release_status`, `reports_regenerated`, `reports_left_alone` |
 | `enrich_skipped` | `enrich` | Neither `--epss-feed` nor `--kev-feed` was given; the bundle is left unchanged | `reason`, `bundle` |
 | `enrich_reports_left_alone` | `enrich` | `report.md` or `summary.html` in the output directory belong to the input bundle and were not regenerated; write `--output` to another directory to get new ones | `reason` |
-| `enrich_failed` | `enrich` | A feed or the bundle could not be read or written. Exits `3`. | `reason`, `bundle`; `feed` and `feed_kind` for a feed |
+| `enrich_failed` | `enrich` | Load failure, an unknown recorded risk mode, or a feed that could not be used. Exits `3`. | `reason`; `bundle` and `error_type` for a load failure; `bundle` for the risk mode; `feed` and `feed_kind` for a feed |
 
 ## Inspection and comparison
 
@@ -60,9 +66,9 @@ or `null` where the text says so.
 |---|---|---|---|
 | `verify_computed` | `verify` | Digest computed, no `--expected` | `bundle`, `sha256` |
 | `verify_result` | `verify --expected` | Digest compared with the pin. Exits `2` when `match` is false. | `bundle`, `sha256`, `expected`, `match` |
-| `verify_failed` | `verify` | The bundle could not be read or validated, or `--expected` is not a 64-character SHA-256. Exits `3`. | `reason`, `bundle` |
+| `verify_failed` | `verify` | Load failure, or `--expected` is not a 64-character SHA-256. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
 | `bundles_compared` | `compare` | Comparison done. Never fails the build. | `before_bundle_id`, `after_bundle_id`, `before_release_status`, `after_release_status`, `coverage_delta`, `confidence_delta`, `controls`, `catalog`, `epss` |
-| `compare_failed` | `compare` | A bundle could not be read. Exits `3`. | `reason` |
+| `compare_failed` | `compare` | Load failure of either bundle; `bundle` says which. Exits `3`. | `bundle`, `error_type`, `reason` |
 | `controls_listed` | `controls` | Catalog printed | `controls` |
 | `schema_emitted` | `schema` | Schema produced | `schema` when printed to stdout, `output` when written with `--output` |
 | `plugins_listed` | `plugins` | Plugin list printed | `plugins` |
@@ -84,4 +90,12 @@ or `null` where the text says so.
 Every failure exits `3`, so read the event when the reason matters. For
 example, `vex --policy fail` and an unreadable bundle both exit `3` with
 `vex_failed`. The conflict carries a `policy` key and a reason that starts with
-`VEX merge conflict:`; the unreadable bundle has neither.
+`VEX merge conflict:`; the unreadable bundle carries `error_type` instead.
+
+## Repeated keys
+
+JSON does not say which value of a repeated key counts. Every command reads the
+last one, as the structural digest does, and logs a warning that names the key
+(a `log` event on stderr) when a bundle or an evidence file repeats a key inside
+one object. A reader that takes the first value would see something else in that
+file, so look at it before trusting a matching digest.

@@ -28,6 +28,9 @@ import json
 from pathlib import Path
 from typing import Final
 
+from evidence_collector.application.bundle_file import read_json
+from evidence_collector.domain.models import EvidenceBundle
+
 VOLATILE_TOP: Final[frozenset[str]] = frozenset({"bundle_id", "generated_at"})
 VOLATILE_EVIDENCE: Final[frozenset[str]] = frozenset({"collected_at"})
 VOLATILE_CONTROL: Final[frozenset[str]] = frozenset({"evaluated_at"})
@@ -177,10 +180,8 @@ def normalize_bundle(data: dict[str, object]) -> bytes:
 
 def structural_sha256(bundle_path: Path, *, validate_schema: bool = False) -> str:
     """Return the structural SHA-256 of a bundle JSON file."""
-    data = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
+    data = read_json(bundle_path)
     if validate_schema:
-        from evidence_collector.domain.models import EvidenceBundle
-
         EvidenceBundle.model_validate(data)
     if not isinstance(data, dict):
         raise ValueError("the bundle must be a JSON object")

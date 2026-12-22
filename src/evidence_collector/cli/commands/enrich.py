@@ -42,18 +42,17 @@ Exit codes:
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 from rich.markup import escape
 
 from evidence_collector.application.orchestrator import rederive_risk_verdict
 from evidence_collector.application.profiles import refresh_cra_exploitation_signals
+from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._errors import report_error
-from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR, UNREADABLE_INPUT
+from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.domain.models import EvidenceBundle
@@ -136,7 +135,7 @@ def register(app: typer.Typer) -> None:
         ] = 5,
     ) -> None:
         """Attach EPSS + CISA KEV intelligence to a bundle.json."""
-        bundle = _load_bundle(bundle_path)
+        bundle = load_bundle_or_exit(bundle_path, event="enrich_failed")
         destination = output or bundle_path
         if epss_feed is None and kev_feed is None:
             # No source to consult. Enriching with two empty feeds would replace
@@ -291,21 +290,3 @@ def _require_usable[FeedT: (EpssFeed, KevFeed)](feed: FeedT, path: Path, label: 
         feed_kind=label,
     )
     raise typer.Exit(code=EXIT_INPUT_ERROR)
-
-
-def _load_bundle(path: Path) -> EvidenceBundle:
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8-sig"))
-    except UNREADABLE_INPUT as exc:
-        if is_json_logs():
-            emit_event("enrich_failed", bundle=str(path), reason=str(exc))
-        else:
-            report_error(f"Could not read {path}", exc)
-        raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
-    try:
-        return EvidenceBundle.model_validate(raw)
-    except ValidationError as exc:
-        report_error(
-            "Bundle does not match the current schema", exc, event="enrich_failed", bundle=str(path)
-        )
-        raise typer.Exit(code=EXIT_INPUT_ERROR) from exc

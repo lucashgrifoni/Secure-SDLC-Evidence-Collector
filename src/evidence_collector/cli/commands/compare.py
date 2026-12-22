@@ -9,10 +9,9 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from evidence_collector.application.compare import BundleComparison, compare_bundles, load_bundle
+from evidence_collector.application.compare import BundleComparison, compare_bundles
+from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._compare_view import render_compare_view
-from evidence_collector.cli._errors import report_error
-from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR, UNREADABLE_INPUT
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._terminal import uses_layout
@@ -73,20 +72,8 @@ def register(app: typer.Typer) -> None:
             raise typer.BadParameter(
                 f"--format must be one of {list(_FORMATS)}; got '{output_format}'."
             )
-        loaded = []
-        for path in (before, after):
-            try:
-                loaded.append(load_bundle(path))
-            except UNREADABLE_INPUT as exc:
-                # Name the file: with two inputs, "Expecting value: line 1
-                # column 1" alone did not say which one was broken.
-                report_error(
-                    f"Could not load bundle {path} against the current schema",
-                    exc,
-                    event="compare_failed",
-                )
-                raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
-        baseline, candidate = loaded
+        baseline = load_bundle_or_exit(before, event="compare_failed")
+        candidate = load_bundle_or_exit(after, event="compare_failed")
 
         comparison = compare_bundles(baseline, candidate)
         if is_json_logs():

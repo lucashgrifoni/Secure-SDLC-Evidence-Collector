@@ -14,14 +14,13 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 from rich.markup import escape
 
+from evidence_collector.cli._bundle_io import load_bundle_or_exit
 from evidence_collector.cli._errors import report_error
-from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR, UNREADABLE_INPUT
+from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
-from evidence_collector.domain.models import EvidenceBundle
 from evidence_collector.exporters._atomic import write_atomic
 from evidence_collector.exporters.vex import (
     MergeConflictPolicy,
@@ -97,19 +96,7 @@ def register(app: typer.Typer) -> None:
             raise typer.BadParameter(
                 f"--policy must be one of first-wins, last-wins, fail; got '{policy}'."
             )
-        try:
-            raw = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
-        except UNREADABLE_INPUT as exc:
-            if is_json_logs():
-                emit_event("vex_failed", bundle=str(bundle_path), reason=str(exc))
-            else:
-                report_error(f"Could not read {bundle_path}", exc)
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
-        try:
-            bundle = EvidenceBundle.model_validate(raw)
-        except ValidationError as exc:
-            report_error("Bundle does not match the current schema", exc, event="vex_failed")
-            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+        bundle = load_bundle_or_exit(bundle_path, event="vex_failed")
 
         document = build_openvex(bundle)
 

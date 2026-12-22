@@ -11,10 +11,10 @@ delta in CI comments and audit reports.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
-from pathlib import Path
 
+# Re-exported: callers import `load_bundle` from this module as well.
+from evidence_collector.application.bundle_file import load_bundle as load_bundle
 from evidence_collector.domain.enums import ControlEvaluationStatus, ReleaseStatus
 from evidence_collector.domain.models import CatalogRef, EvidenceBundle
 
@@ -209,9 +209,3 @@ def compare_bundles(before: EvidenceBundle, after: EvidenceBundle) -> BundleComp
         before_catalog=before.catalog,
         after_catalog=after.catalog,
     )
-
-
-def load_bundle(path: str | Path) -> EvidenceBundle:
-    with Path(path).open("r", encoding="utf-8-sig") as handle:
-        data = json.load(handle)
-    return EvidenceBundle.model_validate(data)
