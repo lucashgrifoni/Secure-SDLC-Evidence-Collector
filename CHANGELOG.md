@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.3.4](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.3...v4.3.4) (2026-12-21)
+
+
+### Fixed
+
+* **profiles:** follow ENISA CRA SRP glossary 1.8 ([#16](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/16)) ([2c1223e](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/2c1223e33d29740332668e7277b7a75d278bb073))
+
 ## [4.3.3](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.2...v4.3.3) (2026-12-08)
 
 
