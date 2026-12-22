@@ -21,6 +21,7 @@ from evidence_collector.cli._exit_codes import (
 from evidence_collector.cli._render import (
     render_collection_errors,
     render_summary,
+    render_waiver_warnings,
     warn_outside_artifact_root,
 )
 from evidence_collector.cli._state import EVIDENCE_ADAPTER
@@ -169,6 +170,7 @@ def evaluate(
     )
     render_summary(result)
     render_collection_errors(result)
+    render_waiver_warnings(result.bundle)
     raise typer.Exit(code=fail_on_exit_code(bundle.summary.release_status, fail_on))
 
 

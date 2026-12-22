@@ -386,6 +386,7 @@ def evaluate_control(
         # reintroduce a run that exits 3 with nothing written.
         rationale=fit(rationale, _RATIONALE_LIMIT),
         exception_refs=exception_refs,
+        evaluated_at=now,
     )
     return evaluation, gaps
 
@@ -447,6 +448,9 @@ def evaluate_controls(
     """
     app_id = application.name if isinstance(application, Application) else (application or "")
     release_id = release.release_id if isinstance(release, ReleaseContext) else (release or "")
+    # Read once: a waiver that expires during the run holds for every control
+    # or for none.
+    now = now or datetime.now(tz=UTC)
     evaluations: list[ControlEvaluation] = []
     gaps: list[Gap] = []
     for control in controls:

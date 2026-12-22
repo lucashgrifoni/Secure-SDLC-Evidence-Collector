@@ -15,6 +15,8 @@ from rich.table import Table
 from evidence_collector.application.orchestrator import BundleBuildResult
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.controls.waivers import release_warnings
+from evidence_collector.domain.models import EvidenceBundle
 from evidence_collector.paths import relative_to_root
 
 
@@ -103,7 +105,32 @@ def render_collection_errors(result: BundleBuildResult) -> None:
         console.print(f"  - {escape(str(error.path))}: {escape(error.reason)}")
 
 
-_IGNORED_SHOWN = 10
+_LISTED = 10
+
+
+def _print_items(items: list[str]) -> None:
+    for item in items[:_LISTED]:
+        console.print(f"  - {escape(item)}", soft_wrap=True)
+    if len(items) > _LISTED:
+        console.print(f"  ... and {len(items) - _LISTED} more", soft_wrap=True)
+
+
+def render_waiver_warnings(bundle: EvidenceBundle) -> None:
+    """Say which waivers cover more than this release, or name no control of the catalog."""
+    found = release_warnings(bundle)
+    if not found:
+        return
+    if is_json_logs():
+        for exc, warnings in found:
+            emit_event(
+                "waiver_warning",
+                exception_id=exc.exception_id,
+                control_id=exc.control_id,
+                warnings=warnings,
+            )
+        return
+    console.print("[status.warn]Waivers to check:[/status.warn]")
+    _print_items([f"{e.exception_id} ({e.control_id}): {', '.join(w)}" for e, w in found])
 
 
 def render_ignored_artifacts(paths: list[Path]) -> None:
@@ -125,10 +152,7 @@ def render_ignored_artifacts(paths: list[Path]) -> None:
         "not collected:[/status.warn]",
         soft_wrap=True,
     )
-    for path in paths[:_IGNORED_SHOWN]:
-        console.print(f"  - {escape(str(path))}", soft_wrap=True)
-    if count > _IGNORED_SHOWN:
-        console.print(f"  ... and {count - _IGNORED_SHOWN} more", soft_wrap=True)
+    _print_items([str(path) for path in paths])
 
 
 def warn_outside_artifact_root(directories: list[Path], root: Path | None) -> None:

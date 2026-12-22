@@ -20,6 +20,7 @@ from evidence_collector.cli._render import (
     render_collection_errors,
     render_ignored_artifacts,
     render_summary,
+    render_waiver_warnings,
     warn_outside_artifact_root,
 )
 from evidence_collector.cli._run_view import render_run_view
@@ -291,5 +292,6 @@ def register(app: typer.Typer) -> None:
 
 def _render_warnings(result: BundleBuildResult) -> None:
     render_collection_errors(result)
+    render_waiver_warnings(result.bundle)
     if result.collection_report is not None:
         render_ignored_artifacts(result.collection_report.ignored)

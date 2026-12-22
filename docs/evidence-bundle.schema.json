@@ -269,7 +269,7 @@
     },
     "EvidenceException": {
       "additionalProperties": false,
-      "description": "Formal, time-bound waiver that allows a control to pass without\nits required evidence being present.\n\nExceptions must have an approver, a written justification, and an\nexpiration date. The engine refuses expired or unscoped exceptions.",
+      "description": "Formal, time-bound waiver that allows a control to pass without\nits required evidence being present.\n\nExceptions must have an approver, a written justification, and an\nexpiration date. One that is outside its window, or scoped to another\napplication or release, does not apply. One with no scope applies to\nevery application and release until it expires.",
       "properties": {
         "approved_at": {
           "format": "date-time",

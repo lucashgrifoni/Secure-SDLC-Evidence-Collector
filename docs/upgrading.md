@@ -153,6 +153,23 @@ for an EPSS feed once decompressed, 25 MB for a KEV catalog, and 25 MB for a
 control catalog given with `--catalog`. On 22 December 2026 the published EPSS
 feed had 13 MB decompressed and the KEV catalog 2 MB.
 
+### Waivers
+
+The same waivers apply to the same releases, and no exit code changes. What the
+tool says about them does:
+
+- `run` and `evaluate` list the waivers to check, on the console and as
+  `waiver_warning` events. One that waived a control is listed when it has no
+  `scope`, so it covers every application and release, or when it lasts more
+  than 92 days. One that is in force for the release is listed when it names a
+  control the catalog does not have, such as `SSDF-PW-7` for `SSDF-PW.7`. It
+  waived nothing, and nothing said why.
+- `report.md` and `summary.html` have the same texts next to each waiver.
+- `exceptions validate` and `exceptions list` mark a waiver with no scope and one
+  that lasts more than 92 days. Their events have the texts in `warnings`.
+- `exceptions validate` and `exceptions list` go on after a file they cannot
+  open, and report it like a file they cannot parse. They stopped there.
+
 ## 4.3.4
 
 ### Opt-in profiles
