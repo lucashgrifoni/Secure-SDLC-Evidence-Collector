@@ -17,9 +17,10 @@ sdlc-evidence oscal --kind assessment-results --bundle BUNDLE  # OSCAL Assessmen
 sdlc-evidence plugins                # list parser and collector entry-point plugins
 sdlc-evidence schema [--output PATH] # emit JSON Schema for EvidenceBundle
 sdlc-evidence doctor [--json]        # run local environment health checks
-sdlc-evidence verify BUNDLE_PATH     # recompute (and optionally verify) a bundle's structural SHA-256
+sdlc-evidence verify BUNDLE_PATH     # print a bundle's structural SHA-256; with --expected, compare it
 sdlc-evidence verify BUNDLE_PATH --reports  # also check the report.md and summary.html next to it
 sdlc-evidence verify BUNDLE_PATH --consistency  # also check that the verdict follows from the evaluations
+sdlc-evidence verify BUNDLE_PATH --artifact-root DIR  # also check the files the evidence was collected from
 sdlc-evidence enrich BUNDLE_PATH     # attach EPSS + CISA KEV intelligence; re-applies a recorded --risk-mode
 sdlc-evidence vex BUNDLE_PATH        # emit an OpenVEX document from a bundle
 sdlc-evidence statement BUNDLE_PATH  # wrap a bundle as an in-toto Statement v1
@@ -192,7 +193,7 @@ them, on every command, with a single-line explanation (`sdlc-evidence
 |---|---|---|
 | `0` | `ready`, or a command that does not gate | everywhere |
 | `1` | `conditional`; for `doctor`, a failed required check (see above) | `run`, `evaluate`, `bundle` (subject to `--fail-on`), `doctor` |
-| `2` | `not_ready`; for `verify`, a digest or a report that does not match, or a bundle that contradicts itself | `run`, `evaluate`, `bundle`, and `verify` with `--expected`, `--reports` or `--consistency` |
+| `2` | `not_ready`; for `verify`, a digest, a report or an artifact that does not match, or a bundle that contradicts itself | `run`, `evaluate`, `bundle`, and `verify` with `--expected`, `--reports`, `--consistency` or `--artifact-root` |
 | `3` | the command could not run: bad input, unreadable file, failed validation | every command |
 
 A wrapper can therefore branch on the code alone. Outside `doctor`, `1` means
@@ -300,6 +301,17 @@ a collection error, and `conditional` instead of `ready`. Paths start at
 `collect` follows them. Pass the option with `--fail-on conditional` or
 `--strict-inputs` to stop the job. It does not find a record that was edited in the evidence file; for that,
 compare the SHA-256 that `collect` prints ([limitations §28](limitations.md)).
+
+`verify` with no other option compares nothing. It prints the digest of the bundle
+as it is, exits `0`, and says so on stderr. A job that checks a bundle needs
+`--expected` with a digest that did not travel with the bundle, or a signature.
+The digest leaves out `bundle_id`, `generated_at`, `collected_at` and
+`evaluated_at` ([limitations §8](limitations.md)).
+
+`verify --artifact-root DIR` compares the files that the evidence was collected
+from, below `DIR`, with the SHA-256 that the bundle has for each. A changed file
+exits `2`. A file that is missing, unreadable or outside `DIR` exits `3`, and so
+does a bundle with no file to compare. Records that name no file are listed.
 
 `verify --reports` renders `report.md` and `summary.html` again from the bundle
 and compares them with the ones in its folder, line endings aside. Each one is a

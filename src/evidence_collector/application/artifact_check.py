@@ -24,6 +24,11 @@ def is_artifact_error(error: CollectionError) -> bool:
     return error.reason.startswith((_OUTSIDE, _ABSENT, _UNREADABLE, _CHANGED))
 
 
+def is_changed(error: CollectionError) -> bool:
+    """Whether ``error`` is about a file that was read and is another one."""
+    return error.reason == _CHANGED
+
+
 def check_artifacts(
     evidence: Iterable[NormalizedEvidence], root: Path
 ) -> tuple[list[CollectionError], list[str]]:

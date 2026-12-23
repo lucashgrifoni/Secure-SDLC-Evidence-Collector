@@ -123,7 +123,11 @@ and has no SARIF processor. Use the container to select the
 git clone https://github.com/guacsec/guac.git
 (cd guac && make container && make start-service)
 
-# 2. Ingest the documents GUAC understands. artifact_path is the path the
+# 2. Check that the files are the ones the bundle was made from. The bundle
+#    itself is only as good as its --expected digest or its signature.
+sdlc-evidence verify output/sample_release/bundle.json --artifact-root .
+
+# 3. Ingest the documents GUAC understands. artifact_path is the path the
 #    collector read, made relative to --artifact-root when one was passed,
 #    so run this from that root (or from where `sdlc-evidence run` ran),
 #    not from inside the guac checkout.
@@ -134,7 +138,7 @@ jq --raw-output0 '.documents[] | select(.type == "sbom" or .type == "attestation
   | sort -zu \
   | while IFS= read -r -d '' path; do guacone collect files "$path"; done
 
-# 3. Confirm the documents were stitched into the graph. The sample SBOM
+# 4. Confirm the documents were stitched into the graph. The sample SBOM
 #    lists fastapi 0.111.0, so the package is known once it is ingested;
 #    query a purl from your own SBOM for a real release.
 guacone query known package "pkg:pypi/fastapi@0.111.0"

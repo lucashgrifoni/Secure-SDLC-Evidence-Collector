@@ -379,6 +379,11 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   Those four fields intentionally change per run; everything else
   (including `evidence_id`, which is derived from a SHA-256 of the
   input artifact and context, not from a random UUID) is stable.
+- So the digest that `verify` and `statement` use says nothing about those four
+  fields. A bundle with other dates or another `bundle_id` matches the same
+  `--expected`. Read the date of a verdict from a signed statement, whose
+  predicate has it. To pin every byte, use the SHA-256 of the file
+  (`sha256sum bundle.json`) or sign the file.
 - File iteration order depends on the filesystem. The collector sorts
   paths before ingestion, so Linux and Windows should produce the same
   bundle — the `test_sample_release_bundle_is_stable_across_artifact_reorder`

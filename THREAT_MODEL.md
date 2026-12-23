@@ -93,7 +93,7 @@ a suite that omits `failures` but holds a failing test case fails. Up to
 4.2.0 only the suite attributes were read, so that suite passed. Beyond
 that we treat the content as the operator's responsibility; the bundle
 records the artifact's SHA-256 so tampering after the fact is
-detectable.
+detectable, and `verify --artifact-root` compares the files with it.
 
 Residual risk: **file** links are followed by design. A symbolic link
 to a file inside an artifacts directory is ingested like a regular file
@@ -175,9 +175,12 @@ Residual risk: an operator who runs the FastAPI surface bound to `0.0.0.0` on a 
    thousands of PRs would exhaust the runner's GitHub API quota; we
    surface the failure but do not throttle proactively.
 3. **No anti-replay on signed bundles.** A consumer who got a valid
-   bundle could re-present it as if it were freshly produced. The
-   `generated_at` timestamp lets relying parties enforce freshness;
-   we do not enforce it inside the collector.
+   bundle could re-present it as if it were freshly produced. A relying
+   party that needs freshness must read the date from the signed
+   statement (`generated_at` in the default predicate, `timeCreated` in
+   the SVR one). The date in `bundle.json` is outside the structural
+   digest, so a match with `verify --expected` does not cover it. We do
+   not enforce freshness inside the collector.
 4. **Catalog substitution attack.** An attacker with write access to
    the repo can change the override YAML to weaken controls. The
    bundle records the origin, name and digest of the catalog, so it can
