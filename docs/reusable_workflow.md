@@ -34,7 +34,7 @@ jobs:
 
   evidence:
     needs: scan
-    uses: lucashgrifoni/Secure-SDLC-Evidence-Collector/.github/workflows/reusable-evidence-collection.yml@v4.3.5 # x-release-please-version
+    uses: lucashgrifoni/Secure-SDLC-Evidence-Collector/.github/workflows/reusable-evidence-collection.yml@v4.3.6 # x-release-please-version
     with:
       application: my-app
       repository: ${{ github.repository }}
@@ -42,7 +42,7 @@ jobs:
       artifact-name: scanner-output
       artifacts-dir: scanner-output
       attestations-dir: attestations
-      collector-version: "4.3.5" # x-release-please-version
+      collector-version: "4.3.6" # x-release-please-version
 
   after:
     needs: evidence
@@ -90,6 +90,10 @@ that wrote no bundle uploads nothing.
   such as the artifact download failed), the upload step is skipped, and a
   `release-evidence/` directory already in your checkout is not published as
   this run's artifact.
+- `strict-inputs: true` fails the job with exit `3` and no bundle when an input
+  is not evidence for this release: a file no parser recognises, a file or
+  directory that cannot be read, or a file made for another commit. It needs
+  collector 4.4.0 or later.
 
 ## Harden-Runner and telemetry
 
@@ -146,6 +150,7 @@ changes and this page does not.
 | `epss-percentile-threshold` | `""` | — | — | Only the Action exposes it |
 | `output-dir` | `output/sdlc-evidence` | — | — | The reusable workflow and the component write `release-evidence/` |
 | `fail-on` | `not_ready` | `not_ready` | `conditional` | The component fails on a `conditional` release by default; the GitHub surfaces pass it. `none` (observe mode) exists only on the GitHub surfaces |
+| `strict-inputs` | `false` | `false` | — | The component does not expose it |
 | `python-version` | `3.12` | `3.12` | — | The component runs a pinned `python:3.12` image |
 | `version` | `""` | — | — | Empty installs the Action's own copy with hash-locked dependencies; otherwise a git ref of this repository |
 | `collector-version` | — | `""` | `4.3.4` | Empty installs the latest PyPI release; the component pins one |

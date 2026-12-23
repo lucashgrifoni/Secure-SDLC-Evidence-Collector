@@ -8,13 +8,22 @@ from typing import Annotated
 
 import typer
 
+from evidence_collector.application.strict_inputs import UnusedInputs, made_for_another_commit
 from evidence_collector.cli._builders import CommitShaOption, build_release
+from evidence_collector.cli._errors import report_error
+from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
-from evidence_collector.cli._render import render_ignored_artifacts, warn_outside_artifact_root
+from evidence_collector.cli._render import (
+    render_unused_inputs,
+    warn_absolute_paths,
+    warn_outside_artifact_root,
+)
 from evidence_collector.cli._state import EVIDENCE_ADAPTER, console, is_json_logs
+from evidence_collector.cli._strict import StrictInputs, stop_on_unused_inputs
 from evidence_collector.cli._text import escape
 from evidence_collector.domain.models import CollectionError
 from evidence_collector.exporters._atomic import write_atomic
+from evidence_collector.text import well_formed
 
 
 def register(app: typer.Typer) -> None:
@@ -54,6 +63,7 @@ def register(app: typer.Typer) -> None:
                 ),
             ),
         ] = None,
+        strict_inputs: StrictInputs = False,
     ) -> None:
         """Collect evidence from local directories and write the normalized list.
 
@@ -70,9 +80,16 @@ def register(app: typer.Typer) -> None:
         release = build_release(release_id, commit_sha, branch)
         from evidence_collector.collectors.local import LocalArtifactCollector
 
-        warn_outside_artifact_root(
-            [*(artifacts_dir or []), *(attestations_dir or [])], artifact_root
-        )
+        input_dirs = [*(artifacts_dir or []), *(attestations_dir or [])]
+        if not input_dirs:
+            # `run` exits 3 here. `collect` has always written an empty file and
+            # exited 0, so by default it only says so.
+            reason = "no evidence source was given (--artifacts-dir or --attestations-dir)"
+            if strict_inputs:
+                report_error(f"{reason}; no evidence file was written", event="collect_failed")
+                raise typer.Exit(code=EXIT_INPUT_ERROR)
+            report_error(f"{reason}; the evidence file is empty", event="no_evidence_source")
+        warn_outside_artifact_root(input_dirs, artifact_root)
         collector = LocalArtifactCollector(
             release=release,
             artifacts_dirs=list(artifacts_dir) if artifacts_dir else [],
@@ -80,11 +97,19 @@ def register(app: typer.Typer) -> None:
             artifact_root=artifact_root,
         )
         report = collector.collect()
+        unused = UnusedInputs(
+            errors=report.errors,
+            ignored=report.ignored,
+            other_commit=made_for_another_commit(report.evidence),
+        )
+        if strict_inputs and unused:
+            stop_on_unused_inputs(unused, event="collect_failed", output="evidence file")
         # Envelope, not a bare list. The bare list had nowhere to carry the
         # collection errors, so the documented `collect` -> `evaluate` split
         # dropped them at the boundary: the console warned, the file did not
         # record it, and the resulting bundle asserted `collection_errors: []`
-        # — a positive claim that nothing had failed to parse.
+        # — a positive claim that nothing had failed to parse. The ignored files
+        # are here for the same reason: `evaluate --strict-inputs` stops on them.
         #
         # `evaluate` still accepts a bare list, so files written by earlier
         # versions keep working.
@@ -94,6 +119,7 @@ def register(app: typer.Typer) -> None:
                 CollectionError.clipped(error.path.as_posix(), error.reason).model_dump()
                 for error in report.errors
             ],
+            "ignored_files": [well_formed(path.as_posix()) for path in report.ignored],
         }
         text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
         write_atomic(output_path, text, inputs=report.sources)
@@ -101,16 +127,9 @@ def register(app: typer.Typer) -> None:
             emit_event(
                 "evidence_collected", evidence_count=len(report.evidence), output=str(output_path)
             )
-            for error in report.errors:
-                emit_event("collection_error", path=str(error.path), reason=error.reason)
         else:
             console.print(
                 f"[output]Collected[/output] {len(report.evidence)} evidence records → {escape(str(output_path))}"
             )
-            if report.errors:
-                console.print("[status.warn]Collection warnings:[/status.warn]")
-                for error in report.errors:
-                    console.print(
-                        f"  - {escape(str(error.path))}: {escape(error.reason)}", soft_wrap=True
-                    )
-        render_ignored_artifacts(report.ignored)
+        render_unused_inputs(unused)
+        warn_absolute_paths(report.evidence, report.errors, artifact_root)

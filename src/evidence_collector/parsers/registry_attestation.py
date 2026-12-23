@@ -65,6 +65,7 @@ from evidence_collector.parsers._intoto import (
     decode_b64_statement,
     first_subject_name,
     is_own_output,
+    source_commits,
     unwrap,
 )
 
@@ -96,6 +97,8 @@ class ParsedRegistryAttestation:
     # be read, and the ones this tool wrote.
     undecoded: int = 0
     own_outputs: int = 0
+    # The commits named by the SLSA provenances among the attestations.
+    source_commits: list[str] = field(default_factory=list)
 
     def add(self, decoded: dict[str, Any] | None, declared: str | None = None) -> None:
         """Record one attestation from its Statement, None when it was not decoded.
@@ -109,6 +112,7 @@ class ParsedRegistryAttestation:
             self.own_outputs += 1
         elif signed is not None:
             self.statements.append(EmbeddedStatement(signed, first_subject_name(statement)))
+            self.source_commits.extend(source_commits(statement))
         elif declared is not None:
             self.statements.append(EmbeddedStatement(declared, subject_name=None))
         else:

@@ -50,7 +50,7 @@ jobs:
 
       # Step 2 — assemble the evidence bundle
       - id: collect
-        uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.5 # x-release-please-version
+        uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.6 # x-release-please-version
         with:
           application: "payments-api"
           release-id: ${{ github.ref_name }}
@@ -106,7 +106,7 @@ on:
 
 # ...same steps as above, with:
       - id: collect
-        uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.5 # x-release-please-version
+        uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.6 # x-release-please-version
         with:
           application: "payments-api"
           release-id: pr-${{ github.event.number }}
@@ -130,7 +130,7 @@ on:
   pull_request:
 
 # ...same steps as above, with:
-      - uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.5 # x-release-please-version
+      - uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.6 # x-release-please-version
         with:
           application: "payments-api"
           release-id: pr-${{ github.event.number }}
@@ -168,6 +168,7 @@ record the review in a `code_review` attestation.
 | `epss-percentile-threshold` | no | — | Only meaningful with `risk-mode: epss-weighted` |
 | `output-dir` | no | `output/sdlc-evidence` | |
 | `fail-on` | no | `not_ready` | `not_ready` / `conditional` / `none`. With the default, a `conditional` release exits **0**. `ready` is accepted and behaves like `conditional`. `none` is observe mode (see above) |
+| `strict-inputs` | no | `false` | `true` fails the step with exit `3` and no bundle when an input is not evidence for this release: a file no parser recognises, a file or directory that cannot be read, or a file made for another commit. A missing `artifacts-dir` or `attestations-dir` is then an error, not skipped; set the one you do not use to `""` |
 | `python-version` | no | `3.12` | Dependencies are hash-locked on 3.12 and 3.13 (see [Installation](#installation)) |
 | `version` | no | — | Git ref of the collector to install instead of the Action's own copy. A plain release number such as `4.2.0` is read as the tag `v4.2.0` |
 
@@ -193,7 +194,7 @@ Set both to `""` when you compare digests across runs.
 ### Applying waivers in CI
 
 ```yaml
-- uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.5 # x-release-please-version
+- uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.6 # x-release-please-version
   with:
     application: payments-api
     release-id: ${{ github.ref_name }}
@@ -206,8 +207,8 @@ exist is **not** skipped silently — losing an approved, time-bound exception
 would change the verdict without a word, so the collector reports the bad path
 in the collection warnings and in the bundle's `collection_errors` instead.
 When another input directory exists, the run still writes the bundle and
-exits with the verdict, not `3`; fail a later step on a non-zero
-`collection-errors` output if a missing waiver directory must stop the job.
+exits with the verdict, not `3`; set `strict-inputs: true` if a missing
+waiver directory must stop the job.
 When the waiver directory is the only input left (the evidence directories
 were skipped because they do not exist), nothing can be collected: the run
 exits `3` and writes no bundle.
@@ -238,7 +239,7 @@ failed, because a `not_ready` release is the one with gaps to show:
 
 ```yaml
       - id: collect
-        uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.5 # x-release-please-version
+        uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.6 # x-release-please-version
         with:
           application: "payments-api"
           release-id: ${{ github.ref_name }}
@@ -309,7 +310,7 @@ permissions:
 
 steps:
   - id: evidence
-    uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.5 # x-release-please-version
+    uses: lucashgrifoni/Secure-SDLC-Evidence-Collector@v4.3.6 # x-release-please-version
     with:
       application: payments-api
       release-id: ${{ github.ref_name }}
@@ -374,10 +375,13 @@ docker run --rm \
     --repository acme/payments-api \
     --release-id 2026.04.10 \
     --commit-sha abcdef1234567890 \
-    --artifacts-dir /workspace/artifacts \
-    --attestations-dir /workspace/attestations \
-    --output-dir /workspace/output
+    --artifacts-dir artifacts \
+    --attestations-dir attestations \
+    --output-dir output
 ```
+
+The container starts in `/workspace`, so the relative paths in the command are
+the mounted directories, and the bundle records them without the mount point.
 
 Alternatively keep the image's UID and give it the directory
 (`sudo chown 10001:10001 output`). Docker Desktop on Windows and macOS

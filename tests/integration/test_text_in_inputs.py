@@ -123,3 +123,26 @@ def test_the_log_lines_of_such_a_run_are_json(
     assert code == 0
     assert "relat\ufffdrio.txt" in text
     assert r"\udcf3" not in text
+
+
+@pytest.mark.integration
+def test_collect_and_evaluate_agree_with_run_on_such_a_name(
+    cli: Cli, tmp_path: Path, odd_names: Path, attestations: Path
+) -> None:
+    inputs = ["--artifacts-dir", odd_names, "--attestations-dir", attestations]
+    _, _, whole = _run(cli, tmp_path, *inputs, "--artifact-root", tmp_path)
+    collected = tmp_path / "evidence.json"
+
+    code, _, err = cli(
+        "collect", *_RELEASE, *inputs, "--artifact-root", tmp_path, "--output", collected
+    )
+    assert code == 0, err
+    ignored = json.loads(collected.read_text(encoding="utf-8"))["ignored_files"]
+    assert ignored == ["artifacts/relat\ufffdrio.txt"]
+
+    split = tmp_path / "split"
+    code, _, err = cli("evaluate", *_IDENTITY, "--evidence", collected, "--output-dir", split)
+    assert code == 0, err
+    bundle = json.loads((split / "bundle.json").read_text(encoding="utf-8"))
+    assert [e["raw"] for e in bundle["evidence"]] == [e["raw"] for e in whole["evidence"]]
+    assert bundle["collection_errors"] == whole["collection_errors"]

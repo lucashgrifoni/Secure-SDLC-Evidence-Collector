@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.3.6](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.5...v4.3.6) (2026-12-23)
+
+
+### Fixed
+
+* **docker:** move the base image to the current python:3.12-slim-bookworm digest ([#40](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/40)) ([0d156bc](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/0d156bcaacd8912dc73874e7962367adb91104a4))
+* **parsers:** read YAML the same with every PyYAML version and update it to 6.0.5 ([#39](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/39)) ([581c98a](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/581c98a7d110dfcedc17030a40a5735ec0a66016))
+
 ## [4.3.5](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.4...v4.3.5) (2026-12-22)
 
 

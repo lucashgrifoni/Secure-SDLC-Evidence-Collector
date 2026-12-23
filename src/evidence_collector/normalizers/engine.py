@@ -20,7 +20,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -139,6 +140,10 @@ _VERSION_MAX = 60
 _SUBJECT_MAX = 500
 _SUMMARY_MAX = 1000
 
+# What `--commit-sha` accepts. A revision number of another version control
+# system is not comparable with it.
+_COMMIT = re.compile(r"[0-9a-f]{7,64}", re.IGNORECASE)
+
 logger = logging.getLogger(__name__)
 
 
@@ -162,6 +167,42 @@ def _shorten(
 
 def _shorten_version(metadata: dict[str, Any], version: str | None) -> str | None:
     return None if version is None else _shorten(metadata, "version", version, _VERSION_MAX)
+
+
+def _other_commits(release: ReleaseContext, declared: Iterable[str]) -> list[str]:
+    """The commits a file names, when none of them is the release commit."""
+    commits = list(dict.fromkeys(commit for commit in declared if _COMMIT.fullmatch(commit)))
+    return commits if _release_commit_match(release, *commits) is False else []
+
+
+def _made_for(commits: list[str], release: ReleaseContext) -> str:
+    return f"made for commit {', '.join(commits)}, not the release commit {release.commit_sha}"
+
+
+def _note_other_commit(
+    metadata: dict[str, Any], summary: str, release: ReleaseContext, declared: Iterable[str]
+) -> str:
+    """Say in the record that its file was made for another commit, when it was.
+
+    Status and confidence stay as they are: refusing the file would change the
+    verdict of input accepted today. A file that declares no commit, or the
+    release commit, keeps its exact record.
+    """
+    commits = _other_commits(release, declared)
+    if not commits:
+        return summary
+    metadata["declared_commits"] = commits
+    metadata["release_commit_match"] = False
+    return fit(f"{summary}; {_made_for(commits, release)}", _SUMMARY_MAX)
+
+
+def stale_clean_trivy_reason(parsed: ParsedTrivyJson, release: ReleaseContext) -> str | None:
+    """Why a Trivy report with no finding is reported, when it is of another commit.
+
+    Such a report gives no evidence, so there is no record to note it in.
+    """
+    commits = _other_commits(release, [parsed.commit] if parsed.commit else [])
+    return f"No findings, so no evidence, and {_made_for(commits, release)}" if commits else None
 
 
 def _driver_matches(tool_name: str, tokens: frozenset[str]) -> bool:
@@ -512,6 +553,9 @@ def normalize_sarif(
         )
     producer = _shorten(metadata, "producer", parsed.tool_name, _NAME_MAX)
     version = _shorten_version(metadata, parsed.tool_version)
+    summary = _note_other_commit(
+        metadata, _sarif_summary(parsed, evidence_type), release, parsed.declared_commits
+    )
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             prefix,
@@ -538,7 +582,7 @@ def normalize_sarif(
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count=dict(parsed.findings_count),
         cve_ids=list(parsed.cve_ids),
-        summary=_sarif_summary(parsed, evidence_type),
+        summary=summary,
         metadata=metadata,
     )
 
@@ -717,6 +761,12 @@ def normalize_provenance(
         metadata["invocation_id"] = parsed.invocation_id
     if parsed.source_repository:
         metadata["source_repository"] = parsed.source_repository
+    summary = fit(
+        f"SLSA provenance ({parsed.predicate_type.rsplit('/', 1)[-1]}) "
+        f"built by {producer} via {parsed.build_type}",
+        _SUMMARY_MAX,
+    )
+    summary = _note_other_commit(metadata, summary, release, parsed.source_commits)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "prov", parsed.artifact.integrity_hash, subject_ref, release.release_id
@@ -733,11 +783,7 @@ def normalize_provenance(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count={},
-        summary=fit(
-            f"SLSA provenance ({parsed.predicate_type.rsplit('/', 1)[-1]}) "
-            f"built by {producer} via {parsed.build_type}",
-            _SUMMARY_MAX,
-        ),
+        summary=summary,
         metadata=metadata,
     )
 
@@ -937,6 +983,13 @@ def normalize_trivy_json(
             metadata["artifact_type"] = parsed.artifact_type
         if group.targets:
             metadata["targets"] = [_strip_root(target, artifact_root) for target in group.targets]
+        summary = _note_other_commit(
+            metadata,
+            f"trivy reported {group.total} {group.kind} finding(s) "
+            f"across {len(group.targets)} target(s)",
+            release,
+            [parsed.commit] if parsed.commit else [],
+        )
         evidences.append(
             NormalizedEvidence(
                 evidence_id=_new_evidence_id(
@@ -963,10 +1016,7 @@ def normalize_trivy_json(
                 # and misconfiguration check ids are not CVEs and must not
                 # be fed to EPSS/KEV enrichment as if they were.
                 cve_ids=list(group.ids) if group.kind == "sca" else [],
-                summary=(
-                    f"trivy reported {group.total} {group.kind} finding(s) "
-                    f"across {len(group.targets)} target(s)"
-                ),
+                summary=summary,
                 metadata=metadata,
             )
         )
@@ -1013,6 +1063,13 @@ def normalize_registry_attestation(
     if parsed.publisher_claim_keys:
         metadata["publisher_claim_keys"] = list(parsed.publisher_claim_keys)
     publisher = f" published by {parsed.publisher_kind}" if parsed.publisher_kind else ""
+    summary = fit(
+        f"{parsed.registry} registry attestation{publisher}: "
+        f"{len(parsed.statements)} attestation(s) carrying "
+        f"{len(predicate_types)} predicate type(s)",
+        _SUMMARY_MAX,
+    )
+    summary = _note_other_commit(metadata, summary, release, parsed.source_commits)
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "reg", parsed.artifact.integrity_hash, parsed.registry, release.release_id
@@ -1029,12 +1086,7 @@ def normalize_registry_attestation(
         generated_at=None,
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count={},
-        summary=fit(
-            f"{parsed.registry} registry attestation{publisher}: "
-            f"{len(parsed.statements)} attestation(s) carrying "
-            f"{len(predicate_types)} predicate type(s)",
-            _SUMMARY_MAX,
-        ),
+        summary=summary,
         metadata=metadata,
     )
 

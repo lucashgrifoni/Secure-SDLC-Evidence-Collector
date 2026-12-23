@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Annotated, Literal, cast
 
 import typer
 
 from evidence_collector.application.orchestrator import BundleBuildResult, run_pipeline
 from evidence_collector.application.profiles import ReleaseProfile, load_cra_context
+from evidence_collector.application.strict_inputs import UnusedInputsError
 from evidence_collector.cli._builders import CommitShaOption, build_application, build_release
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import (
@@ -17,14 +18,15 @@ from evidence_collector.cli._exit_codes import (
     validate_fail_on,
 )
 from evidence_collector.cli._render import (
-    render_collection_errors,
-    render_ignored_artifacts,
     render_summary,
+    render_unused_inputs,
     render_waiver_warnings,
+    warn_absolute_paths,
     warn_outside_artifact_root,
 )
 from evidence_collector.cli._run_view import render_run_view
 from evidence_collector.cli._state import console
+from evidence_collector.cli._strict import StrictInputs, stop_on_unused_inputs
 from evidence_collector.cli._terminal import uses_layout
 from evidence_collector.collectors.github import GitHubCollector, GitHubCollectorConfig
 from evidence_collector.domain.models import NormalizedEvidence
@@ -193,6 +195,7 @@ def register(app: typer.Typer) -> None:
                 ),
             ),
         ] = None,
+        strict_inputs: StrictInputs = False,
     ) -> None:
         """Run the full pipeline: collect, evaluate, and export the bundle."""
         fail_on = validate_fail_on(fail_on)
@@ -241,6 +244,10 @@ def register(app: typer.Typer) -> None:
                     str(relative_to_root(Path(d), artifact_root)) for d in input_dirs
                 )
                 reason = f"none of the input directories exist ({listed})"
+                # Read as a Windows path on every system, because Git Bash can hand
+                # one to a Linux container. `/x` has an anchor in that reading too.
+                if not all(PureWindowsPath(d).anchor for d in input_dirs):
+                    reason += "; relative paths are read from the current directory"
             else:
                 reason = (
                     "no evidence source was given (--artifacts-dir, --attestations-dir, "
@@ -262,36 +269,39 @@ def register(app: typer.Typer) -> None:
                     extra_evidence.append(gh.collect_workflow_run(workflow_run))
 
         warn_outside_artifact_root([Path(d) for d in input_dirs], artifact_root)
-        result = run_pipeline(
-            application=app_,
-            release=release,
-            artifacts_dirs=list(artifacts_dir) if artifacts_dir else [],
-            attestations_dirs=list(attestations_dir) if attestations_dir else [],
-            exceptions_dirs=list(exceptions_dir) if exceptions_dir else [],
-            extra_evidence=extra_evidence,
-            output_dir=output_dir,
-            catalog_path=catalog_path,
-            artifact_root=artifact_root,
-            risk_mode=RiskMode(risk_mode),
-            risk_thresholds=RiskThresholds(epss_percentile_threshold=epss_percentile_threshold),
-            profile=ReleaseProfile(profile),
-            cra_context=cra_context,
-            fedramp_class=cast(Literal["A", "B", "C", "D"] | None, fedramp_class),
-        )
+        try:
+            result = run_pipeline(
+                application=app_,
+                release=release,
+                artifacts_dirs=list(artifacts_dir) if artifacts_dir else [],
+                attestations_dirs=list(attestations_dir) if attestations_dir else [],
+                exceptions_dirs=list(exceptions_dir) if exceptions_dir else [],
+                extra_evidence=extra_evidence,
+                output_dir=output_dir,
+                catalog_path=catalog_path,
+                artifact_root=artifact_root,
+                risk_mode=RiskMode(risk_mode),
+                risk_thresholds=RiskThresholds(epss_percentile_threshold=epss_percentile_threshold),
+                profile=ReleaseProfile(profile),
+                cra_context=cra_context,
+                fedramp_class=cast(Literal["A", "B", "C", "D"] | None, fedramp_class),
+                strict_inputs=strict_inputs,
+            )
+        except UnusedInputsError as exc:
+            stop_on_unused_inputs(exc.inputs, event="run_failed", output="bundle")
         exit_code = fail_on_exit_code(result.bundle.summary.release_status, fail_on)
         if uses_layout(console):
             # Warnings first, so the verdict block ends the output with the exit code.
-            _render_warnings(result)
+            _render_warnings(result, artifact_root)
             render_run_view(console, result, exit_code)
         else:
             render_summary(result)
-            _render_warnings(result)
+            _render_warnings(result, artifact_root)
 
         raise typer.Exit(code=exit_code)
 
 
-def _render_warnings(result: BundleBuildResult) -> None:
-    render_collection_errors(result)
+def _render_warnings(result: BundleBuildResult, artifact_root: Path | None) -> None:
+    render_unused_inputs(result.unused_inputs)
+    warn_absolute_paths(result.bundle.evidence, result.bundle.collection_errors, artifact_root)
     render_waiver_warnings(result.bundle)
-    if result.collection_report is not None:
-        render_ignored_artifacts(result.collection_report.ignored)

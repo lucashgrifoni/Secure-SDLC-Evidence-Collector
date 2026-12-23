@@ -43,7 +43,7 @@ dataset manifest) matches no parser and is not collected, so those go
 in as attestations instead. `run` and `collect` list every file no
 parser claimed (an `artifact_ignored` event per file under
 `--json-logs`), so a file that did not become evidence does not go
-unnoticed.
+unnoticed. With `--strict-inputs` such a file stops the command.
 
 An lm-eval file always becomes `generated` evidence, which satisfies
 `AI-SAFETY-EVAL` on its own. A control is met when at least one record

@@ -225,6 +225,7 @@ _RUN_ENV = {
     "CRA_CONTEXT": "",
     "FEDRAMP_CLASS": "",
     "FAIL_ON": "not_ready",
+    "STRICT_INPUTS": "false",
 }
 
 
@@ -370,6 +371,19 @@ def test_empty_lineage_inputs_are_left_out(job: dict[str, Any], tmp_path: Path) 
 
     for flag in ("--tag", "--pipeline-run-id", "--build-id"):
         assert flag not in run.cli_args
+
+
+def test_strict_inputs_is_off_by_default_and_reaches_the_command(
+    call: dict[str, Any], job: dict[str, Any], tmp_path: Path
+) -> None:
+    spec = call["inputs"]["strict-inputs"]
+    assert (spec["type"], spec["default"]) == ("boolean", False)
+    env = _step(job, "Run sdlc-evidence")["env"]
+    assert env["STRICT_INPUTS"] == "${{ inputs.strict-inputs }}"
+    for folder, value, passed in (("off", "false", False), ("on", "true", True)):
+        (tmp_path / folder).mkdir()
+        run = _run_step(job, tmp_path / folder, cli="exit 3", env={"STRICT_INPUTS": value})
+        assert ("--strict-inputs" in run.cli_args) is passed
 
 
 def test_a_package_planted_in_the_checkout_cannot_replace_the_catalog(
