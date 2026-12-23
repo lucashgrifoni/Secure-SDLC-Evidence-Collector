@@ -39,6 +39,18 @@ New events under `--json-logs`: `evidence_commit_mismatch`,
 `absolute_path_recorded`, `no_evidence_source` and `collect_failed`. The
 `artifact_ignored` event can now come from `evaluate` as well.
 
+### Emoji in JSON and file names that are not UTF-8
+
+- A JSON attestation, waiver or catalog can hold an emoji written as two escapes,
+  `\ud83d\udc4d`, which is how many tools write one. Such a file was refused, or
+  ended the run with exit `3`. An approval that did not count for this reason
+  counts now, so a verdict can improve.
+- Half of such a pair, as in a text cut in the middle, and a byte of a file name
+  that is not UTF-8 are recorded as U+FFFD, the replacement character. Either one
+  could end the run with exit `3` and no bundle.
+- With `--artifact-root`, the reason of a file that cannot be opened no longer
+  has the absolute path when the name of the file has a line break.
+
 ### `exceptions validate --catalog`
 
 A new option. With it, a waiver for a control that the catalog does not have is
