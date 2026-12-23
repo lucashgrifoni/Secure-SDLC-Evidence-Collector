@@ -17,6 +17,7 @@ from typing import IO, Any, TextIO
 
 import yaml
 from pydantic import ValidationError
+from yaml.constructor import ConstructorError
 
 MAX_INPUT_BYTES = 25 * 1024 * 1024  # 25 MB; protects against accidental huge inputs
 
@@ -26,6 +27,11 @@ MAX_INPUT_BYTES = 25 * 1024 * 1024  # 25 MB; protects against accidental huge in
 #: few hundred units; the classic billion-laughs file adds ten per level and
 #: passes the limit at six levels while still under a kilobyte on disk.
 MAX_YAML_ALIAS_EXPANSION = 1_000_000
+
+#: How many places a base-60 integer (`1:30:00` has three) may have. PyYAML
+#: before 6.0.5 reads one in time that grows with the square of its places
+#: (CVE-2026-142207), and from 6.0.5 on it has this same limit.
+_MAX_BASE_60_PLACES = 1000
 
 #: How many unreadable line numbers a reason spells out.
 _LINES_SHOWN = 5
@@ -305,8 +311,24 @@ def _check_alias_expansion(root: yaml.Node) -> None:
         )
 
 
-class _AliasBoundedSafeLoader(yaml.SafeLoader):
-    """`yaml.SafeLoader` that refuses documents whose aliases explode."""
+def _merged_mappings(node: yaml.MappingNode, value: yaml.Node) -> list[yaml.MappingNode]:
+    """The mappings that a merge key of `node` brings, in the order of the file."""
+    is_list = isinstance(value, yaml.SequenceNode)
+    sources: list[Any] = value.value if is_list else [value]
+    for source in sources:
+        if not isinstance(source, yaml.MappingNode):
+            wanted = "a mapping" if is_list else "a mapping or list of mappings"
+            raise ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                f"expected {wanted} for merging, but found {source.id}",
+                source.start_mark,
+            )
+    return sources
+
+
+class _BoundedSafeLoader(yaml.SafeLoader):
+    """`yaml.SafeLoader` with bounds, which reads the same on every PyYAML release."""
 
     def compose_document(self) -> yaml.Node | None:
         node: yaml.Node | None = super().compose_document()
@@ -314,15 +336,51 @@ class _AliasBoundedSafeLoader(yaml.SafeLoader):
             _check_alias_expansion(node)
         return node
 
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        """Put the pairs that the merge keys bring before the own pairs of a mapping.
+
+        The last pair of a repeated key wins, so the first mapping of a merge
+        list goes in last. PyYAML 6.0.4 and 6.0.5 skip a pair they have already
+        seen, and then `<<: [*base, *child]` gives the values of `child` when
+        `child` merges `base` too. In 6.0.5 only the last of two merge keys counts.
+        """
+        merged: list[tuple[yaml.Node, yaml.Node]] = []
+        own: list[tuple[yaml.Node, yaml.Node]] = []
+        for key, value in node.value:
+            if key.tag != "tag:yaml.org,2002:merge":
+                own.append((key, value))
+                continue
+            for source in reversed(_merged_mappings(node, value)):
+                self.flatten_mapping(source)
+                merged.extend(source.value)
+        node.value = merged + own
+        super().flatten_mapping(node)
+
+    def construct_yaml_int(self, node: yaml.ScalarNode) -> int:
+        """Refuse an integer that is slow to read or that Python cannot write back."""
+        if self.construct_scalar(node).count(":") >= _MAX_BASE_60_PLACES:
+            raise ConstructorError(
+                None,
+                None,
+                f"a base-60 integer has more than {_MAX_BASE_60_PLACES} places",
+                node.start_mark,
+            )
+        value = super().construct_yaml_int(node)
+        str(value)  # past 4300 digits this raises here, and not when the bundle is written
+        return value
+
+
+_BoundedSafeLoader.add_constructor("tag:yaml.org,2002:int", _BoundedSafeLoader.construct_yaml_int)
+
 
 def safe_load_yaml(stream: str | bytes | IO[str] | IO[bytes]) -> Any:
-    """`yaml.safe_load` with a bound on alias expansion.
+    """`yaml.safe_load` with a bound on alias expansion and on integers.
 
     Every YAML read from operator-supplied input goes through here, so the
-    alias bound cannot be skipped by one call site. Raises `yaml.YAMLError`
-    (`YamlAliasExpansionError` for the bound), like `yaml.safe_load`.
+    bounds cannot be skipped by one call site. Raises `yaml.YAMLError`
+    (`YamlAliasExpansionError` for the aliases), like `yaml.safe_load`.
     """
-    return yaml.load(stream, Loader=_AliasBoundedSafeLoader)  # noqa: S506 - SafeLoader subclass
+    return yaml.load(stream, Loader=_BoundedSafeLoader)  # noqa: S506 - SafeLoader subclass
 
 
 def parse_yaml(content: bytes, path: Path) -> Any:
@@ -335,11 +393,12 @@ def parse_yaml(content: bytes, path: Path) -> Any:
         raise ParseError(encoding_reason(content, path, exc)) from exc
     except RecursionError as exc:
         raise ParseError(f"YAML in {path} is nested too deeply to parse") from exc
-    except ValueError as exc:
-        # SafeLoader builds datetimes and ints itself, and an impossible value
-        # (`24:00`, April 31, a `+25:00` offset, an int past CPython's
-        # 4300-digit cap) raises a bare ValueError from the constructor rather
-        # than a YAMLError. Same escape as in `parse_json`, same treatment.
+    except (ValueError, OverflowError) as exc:
+        # SafeLoader builds datetimes and numbers itself, and an impossible
+        # value (`24:00`, April 31, a `+25:00` offset, an int past CPython's
+        # 4300-digit cap, a base-60 float of hundreds of places) raises a bare
+        # error from the constructor rather than a YAMLError. Same escape as in
+        # `parse_json`, same treatment.
         raise ParseError(f"Invalid YAML value in {path}: {exc}") from exc
 
 
