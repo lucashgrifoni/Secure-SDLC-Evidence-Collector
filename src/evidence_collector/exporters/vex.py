@@ -49,6 +49,8 @@ from typing import Any
 from urllib.parse import unquote
 from uuid import NAMESPACE_URL, uuid5
 
+from evidence_collector import __version__
+from evidence_collector.domain.digest import bundle_sha256
 from evidence_collector.domain.enums import ControlEvaluationStatus
 from evidence_collector.domain.models import (
     EvidenceBundle,
@@ -397,6 +399,7 @@ def build_openvex(bundle: EvidenceBundle, *, now: datetime | None = None) -> dic
         "author": OPENVEX_AUTHOR,
         "timestamp": fixed_now.isoformat(),
         "version": 1,
+        "tooling": f"{OPENVEX_AUTHOR} {__version__}, from the bundle sha256:{bundle_sha256(bundle)}",
         "statements": statements,
     }
 

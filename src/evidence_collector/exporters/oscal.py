@@ -33,6 +33,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
 from evidence_collector import __version__
+from evidence_collector.domain.digest import bundle_sha256
 from evidence_collector.domain.enums import (
     ControlCriticality,
     ControlEvaluationStatus,
@@ -533,6 +534,7 @@ def export_oscal_assessment_results(bundle: EvidenceBundle) -> dict[str, Any]:
                 "oscal-version": "1.1.2",
                 "props": [
                     {"name": "source", "value": "secure-sdlc-evidence-collector"},
+                    {"name": "bundle_sha256", "value": bundle_sha256(bundle)},
                     {"name": "release_id", "value": release_id},
                     {"name": "commit_sha", "value": commit_sha},
                     {"name": "environment", "value": bundle.application.environment},

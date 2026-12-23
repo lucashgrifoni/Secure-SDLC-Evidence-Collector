@@ -14,6 +14,7 @@ Schema
       "format": "guac-collect",
       "version": "1.0",
       "source": "secure-sdlc-evidence-collector",
+      "bundle_sha256": "<what `sdlc-evidence verify` prints>",
       "release": {
         "application": "...",
         "repository": "...",
@@ -46,6 +47,7 @@ import re
 from pathlib import PureWindowsPath
 from typing import Any
 
+from evidence_collector.domain.digest import bundle_sha256
 from evidence_collector.domain.enums import EvidenceType
 from evidence_collector.domain.models import EvidenceBundle, NormalizedEvidence
 
@@ -164,6 +166,7 @@ def build_guac_collection(bundle: EvidenceBundle) -> dict[str, Any]:
         "format": "guac-collect",
         "version": "1.0",
         "source": "secure-sdlc-evidence-collector",
+        "bundle_sha256": bundle_sha256(bundle),
         "release": {
             "application": bundle.application.name,
             "repository": bundle.application.repository,

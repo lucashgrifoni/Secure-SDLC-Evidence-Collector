@@ -22,6 +22,7 @@ from typing import Any
 
 from evidence_collector import __version__
 from evidence_collector.controls.engine import _is_satisfying
+from evidence_collector.domain.digest import bundle_sha256
 from evidence_collector.domain.enums import (
     ControlCriticality,
     ControlEvaluationStatus,
@@ -77,6 +78,7 @@ def build_gap_sarif(bundle: EvidenceBundle, *, artifact_uri: str = "bundle.json"
                     }
                 },
                 "results": [_result(e, artifact_uri, failed_types) for e in unmet],
+                "properties": {"bundleSha256": bundle_sha256(bundle)},
             }
         ],
     }
