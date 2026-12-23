@@ -95,7 +95,7 @@ is `null` without `--epss-feed`.
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
 | `exception_validated` | `exceptions validate` | One line per valid file | `path`, `exception`, `in_force`, `scope_evaluated`, `warnings` (as in `waiver_warning`, for the scope and the window) |
-| `exception_invalid` | `exceptions validate`, `exceptions list` | A file could not be parsed or failed validation. The command exits `3`. | `reason`, `path` |
+| `exception_invalid` | `exceptions validate`, `exceptions list` | A file could not be parsed or failed validation, or (`exceptions validate --catalog`) names a control the catalog does not have. The command exits `3`. | `reason`, `path` |
 | `exception_listed` | `exceptions list` | One line per valid exception | `path`, `exception`, `in_force`, `scope_evaluated`, `warnings` |
 | `exception_duplicate` | `exceptions list` | An exception id is defined in more than one file. Exits `3`. | `reason`, `path` |
 | `exceptions_summary` | `exceptions list` | Totals for the directory | `active`, `not_in_force`, `unparseable`, `duplicate_ids`, `scope_evaluated` |
