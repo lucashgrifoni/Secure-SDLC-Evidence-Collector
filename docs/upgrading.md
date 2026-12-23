@@ -73,6 +73,14 @@ once. They used to read the last one and say nothing about the others, so a
 command that repeated the option gets more evidence now, and its verdict can
 change. Two different records with one evidence id exit `3`.
 
+### `evaluate --verify-artifacts`
+
+The new option compares the artifacts with the hashes in the evidence. It is
+off by default, and without it `evaluate` reads no artifact, as before.
+
+`collect` prints one more line, the SHA-256 of the evidence file, and the
+`evidence_collected` event has it as `sha256`.
+
 ## 4.3.6
 
 ### YAML inputs

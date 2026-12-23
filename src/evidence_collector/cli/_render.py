@@ -149,6 +149,32 @@ def render_waiver_warnings(bundle: EvidenceBundle) -> None:
     _print_items([f"{e.exception_id} ({e.control_id}): {', '.join(w)}" for e, w in found])
 
 
+def render_artifact_check(evidence_count: int, mismatch_count: int, not_checked: list[str]) -> None:
+    """Say how much of the evidence `--verify-artifacts` could compare with a file.
+
+    The files that differ are collection errors, listed with the others.
+    """
+    if is_json_logs():
+        emit_event(
+            "artifacts_checked",
+            evidence_count=evidence_count,
+            mismatch_count=mismatch_count,
+            not_checked=not_checked,
+        )
+        return
+    checked = evidence_count - len(not_checked)
+    console.print(
+        f"Evidence records compared with their artifact: {checked} of {evidence_count}. "
+        f"Files that do not match: {mismatch_count}.",
+        soft_wrap=True,
+    )
+    if not_checked:
+        console.print(
+            "[status.warn]No file or no SHA-256 to compare in:[/status.warn]", soft_wrap=True
+        )
+        _print_items(not_checked)
+
+
 def _render_ignored_files(paths: Sequence[Path]) -> None:
     """Say which files no parser claimed.
 
