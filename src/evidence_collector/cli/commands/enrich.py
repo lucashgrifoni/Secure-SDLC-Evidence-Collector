@@ -57,8 +57,7 @@ from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._text import escape
 from evidence_collector.domain.models import EvidenceBundle
 from evidence_collector.exporters._atomic import write_all_or_nothing, write_atomic
-from evidence_collector.exporters.html import bundle_to_html
-from evidence_collector.exporters.markdown import bundle_to_markdown
+from evidence_collector.exporters.report_set import REPORT_RENDERERS
 from evidence_collector.intelligence import (
     EpssFeed,
     KevFeed,
@@ -178,17 +177,17 @@ def register(app: typer.Typer) -> None:
         assessment = enriched.summary.risk_assessment
         payloads = {destination: enriched.model_dump_json(indent=2, exclude_none=False)}
         left_alone: list[str] = []
-        if (
+        reports = _sibling_reports(enriched, bundle_path, destination)
+        if not _shares_reports_with_input(bundle_path, destination):
+            # Whatever the verdict: the reports name the digest of the bundle.
+            payloads.update(reports)
+        elif (
             enriched.summary.release_status != bundle.summary.release_status
             or assessment != bundle.summary.risk_assessment
         ):
-            reports = _sibling_reports(enriched, bundle_path, destination)
-            if _shares_reports_with_input(bundle_path, destination):
-                # A different file in the input's directory: the reports there
-                # belong to the input bundle, which keeps its old verdict.
-                left_alone = sorted(path.name for path in reports)
-            else:
-                payloads.update(reports)
+            # A different file in the input's directory: the reports there
+            # belong to the input bundle, which keeps its old verdict.
+            left_alone = sorted(path.name for path in reports)
         # One set: the bundle and its reports reach disk together or not at all.
         write_all_or_nothing(payloads)
         regenerated = sorted(path.name for path in payloads if path != destination)
@@ -247,9 +246,6 @@ def _unscored_line(cves: list[str], total: int) -> str:
     return f"No EPSS score for {len(cves)} of {total} CVEs: {', '.join(cves[:shown])}{more}"
 
 
-_REPORT_RENDERERS = {"report.md": bundle_to_markdown, "summary.html": bundle_to_html}
-
-
 def _shares_reports_with_input(source: Path, destination: Path) -> bool:
     """True when ``destination`` is a different file in the input's directory."""
     if destination.resolve() == source.resolve():
@@ -268,7 +264,7 @@ def _sibling_reports(bundle: EvidenceBundle, source: Path, destination: Path) ->
     """
     return {
         destination.parent / name: render(bundle)
-        for name, render in _REPORT_RENDERERS.items()
+        for name, render in REPORT_RENDERERS.items()
         # A bundle that is itself named report.md / summary.html must never be
         # overwritten by the rendered report.
         if (source.parent / name).is_file()

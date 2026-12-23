@@ -81,15 +81,20 @@ is `null` without `--epss-feed`.
 
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
-| `verify_computed` | `verify` | Digest computed, no `--expected` | `bundle`, `sha256` |
-| `verify_result` | `verify --expected` | Digest compared with the pin. Exits `2` when `match` is false. | `bundle`, `sha256`, `expected`, `match` |
-| `verify_failed` | `verify` | Load failure, or `--expected` is not a 64-character SHA-256. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
+| `verify_computed` | `verify` | Digest computed, no `--expected` | `bundle`, `sha256`; `reports` with `--reports` |
+| `verify_result` | `verify --expected` | Digest compared with the pin. Exits `2` when `match` is false. | `bundle`, `sha256`, `expected`, `match`; `reports` with `--reports` |
+| `verify_failed` | `verify` | Load failure, `--expected` is not a 64-character SHA-256, or `--reports` found no report. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
 | `bundles_compared` | `compare` | Comparison done. Never fails the build. | `before_bundle_id`, `after_bundle_id`, `before_release_status`, `after_release_status`, `coverage_delta`, `confidence_delta`, `controls`, `catalog`, `epss` |
 | `compare_failed` | `compare` | Load failure of either bundle; `bundle` says which. Exits `3`. | `bundle`, `error_type`, `reason` |
 | `controls_listed` | `controls` | Catalog printed | `controls` |
 | `schema_emitted` | `schema` | Schema produced | `schema` when printed to stdout, `output` when written with `--output` |
 | `plugins_listed` | `plugins` | Plugin list printed | `plugins` |
 | `doctor_checked` | `doctor` | Health checks ran. `failed` counts the checks that did not pass; the command exits `1` when a required one failed. | `checks`, `failed` |
+
+Each item of `reports` has `file`, `state` (`match`, `mismatch` or
+`not_compared`) and `version`, the collector version that the report names or
+`null`. A `mismatch` exits `2` and a `not_compared` exits `3`, also when `match`
+is true.
 
 ## Exceptions (waivers)
 

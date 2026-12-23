@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from evidence_collector.application.integrity import structural_sha256
 from evidence_collector.cli.main import app
 from evidence_collector.domain.enums import ReleaseStatus
 from evidence_collector.domain.models import EvidenceBundle
@@ -513,12 +514,15 @@ def test_enrich_writes_no_reports_when_the_input_directory_had_none(
 
 
 @pytest.mark.integration
-def test_enrich_leaves_reports_alone_when_the_verdict_is_unchanged(
+def test_enrich_writes_the_reports_again_when_only_the_digest_changes(
     runner: CliRunner, sample_release_root: Path, tmp_path: Path
 ) -> None:
     out = tmp_path / "out"
     _run(runner, sample_release_root, out)  # default mode: verdict never changes
-    before = {name: (out / name).read_bytes() for name in ("report.md", "summary.html")}
+    names = ("report.md", "summary.html")
+    first = structural_sha256(out / "bundle.json")
+    before = {name: (out / name).read_text("utf-8") for name in names}
+    assert all(first in text for text in before.values())
     result = runner.invoke(
         app,
         [
@@ -529,11 +533,14 @@ def test_enrich_leaves_reports_alone_when_the_verdict_is_unchanged(
         ],
     )
     assert result.exit_code == 0, result.output
-    assert {name: (out / name).read_bytes() for name in before} == before
-    # And the no-feed no-op touches nothing either.
+    second = structural_sha256(out / "bundle.json")
+    after = {name: (out / name).read_text("utf-8") for name in names}
+    assert second != first
+    assert after == {name: text.replace(first, second) for name, text in before.items()}
+    # And the no-feed no-op touches nothing.
     result = runner.invoke(app, ["enrich", str(out / "bundle.json")])
     assert result.exit_code == 0, result.output
-    assert {name: (out / name).read_bytes() for name in before} == before
+    assert {name: (out / name).read_text("utf-8") for name in names} == after
 
 
 @pytest.mark.integration

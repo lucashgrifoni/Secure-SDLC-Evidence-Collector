@@ -35,12 +35,11 @@ private-key handling, which is the right boundary for an audit tool.
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 from typing import Any, Literal
 
 from evidence_collector import __version__
-from evidence_collector.application.integrity import normalize_bundle
+from evidence_collector.domain.digest import bundle_sha256
 from evidence_collector.domain.enums import ControlEvaluationStatus, ReleaseStatus
 from evidence_collector.domain.models import EvidenceBundle
 
@@ -150,7 +149,7 @@ def _bundle_payload(bundle: EvidenceBundle) -> dict[str, Any]:
     ``evaluated_at``, ``enriched_at``) ARE preserved here because the
     Statement is a moment-in-time snapshot — readers who want
     structural-only equivalence should re-normalize via
-    :func:`evidence_collector.application.integrity.normalize_bundle`.
+    :func:`evidence_collector.domain.digest.normalize_bundle`.
     """
     payload: dict[str, Any] = json.loads(bundle.model_dump_json(exclude_none=False))
     return payload
@@ -164,13 +163,11 @@ def _subject_for_bundle(bundle: EvidenceBundle) -> list[dict[str, Any]]:
     print). Using the structural hash, not the on-disk hash, means the
     Statement remains valid across cosmetic JSON re-serialisations.
     """
-    structural = normalize_bundle(_bundle_payload(bundle))
-    digest = hashlib.sha256(structural).hexdigest()
     subject_name = f"sdlc-evidence/{bundle.application.repository}@{bundle.release.release_id}"
     return [
         {
             "name": subject_name,
-            "digest": {"sha256": digest},
+            "digest": {"sha256": bundle_sha256(bundle)},
         }
     ]
 

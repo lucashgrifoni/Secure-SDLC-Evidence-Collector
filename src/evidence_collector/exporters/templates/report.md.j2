@@ -155,7 +155,11 @@ catalog is recorded here as well as in `bundle.json`.
 {% endif %}
 | Bundle ID | `{{ bundle.bundle_id | md_code }}` |
 | Bundle version | {{ bundle.bundle_version | md }} |
+| Bundle digest | `{{ bundle_digest | md_code }}` |
 | Generated at | {{ bundle.generated_at.isoformat() }} |
+| Collector version | `{{ collector_version | md_code }}` |
+
+`sdlc-evidence verify bundle.json --reports` checks that this report is the one of the bundle.
 
 </details>
 

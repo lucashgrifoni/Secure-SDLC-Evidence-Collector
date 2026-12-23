@@ -1011,7 +1011,7 @@
   {% if bundle_digest is defined and bundle_digest %}
   <dl class="kv">
     <dt>bundle digest</dt><dd><code>{{ bundle_digest }}</code></dd>
-    <dt>check it with</dt><dd><code>sdlc-evidence verify bundle.json --expected {{ bundle_digest }}</code></dd>
+    <dt>check it with</dt><dd><code>sdlc-evidence verify bundle.json --expected {{ bundle_digest }} --reports</code></dd>
   </dl>
   {% endif %}
 </footer>

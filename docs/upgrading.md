@@ -71,6 +71,16 @@ Without the option the command accepts what it accepted before.
 - The counts of a record have one order in `report.md` and `summary.html`:
   severities first, then the totals of tests, then any other name. A report that
   `enrich` writes again had them in alphabetical order.
+- Both reports name the collector version and the digest of the bundle, the one
+  that `verify` prints. The bundle does not change. A tool that compares reports
+  of two releases sees the two new lines.
+- `verify --reports` checks that the `report.md` and `summary.html` next to a
+  bundle are the ones that the bundle renders. It exits `2` when one is not, and
+  `3` when there is none or when it cannot tell, as with reports made before
+  4.4.0.
+- `enrich` writes the reports next to the bundle again whenever it writes the
+  bundle, because they name its digest. It used to do that only when the verdict
+  changed, so an edit made by hand to a report is now lost.
 - The catalog that `oscal` writes has three more properties in its metadata,
   `catalog_origin`, `catalog_name` and `catalog_sha256`, with the values that a
   bundle records. Its `last-modified` date comes from `SOURCE_DATE_EPOCH` when
