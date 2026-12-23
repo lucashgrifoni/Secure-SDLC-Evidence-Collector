@@ -26,7 +26,7 @@ import pytest
 
 from evidence_collector.collectors.local import LocalArtifactCollector
 from evidence_collector.domain.models import ReleaseContext
-from evidence_collector.paths import redact_path_in, relative_to_root
+from evidence_collector.paths import posix_path_in, redact_path_in, relative_to_root
 
 _SARIF = (
     '{"version": "2.1.0", "runs": [{"tool": {"driver": '
@@ -220,6 +220,21 @@ def test_the_reason_is_redacted_even_when_the_error_escapes_its_backslashes(
     assert "broken.json" in redacted
 
 
+@pytest.mark.parametrize("name", ["two\nlines.json", "relat\udcf3rio.json"])
+def test_the_reason_is_redacted_when_the_error_escapes_the_file_name(name: str) -> None:
+    """`repr()` also escapes a line break and a byte that is not UTF-8."""
+    absolute = Path("/home/alice/clients/acme/artifacts") / name
+    message = str(PermissionError(13, "Permission denied", str(absolute)))
+    assert name not in message
+
+    redacted = redact_path_in(message, absolute, Path("artifacts") / name)
+
+    assert "alice" not in redacted
+    assert posix_path_in(redacted, Path("artifacts") / name) == (
+        f"[Errno 13] Permission denied: 'artifacts/{name}'"
+    )
+
+
 def test_redaction_is_a_no_op_when_nothing_was_rewritten(tmp_path: Path) -> None:
     path = tmp_path / "a.json"
     message = f"Invalid JSON in {path}"
@@ -266,6 +281,23 @@ def test_scanner_reported_paths_in_metadata_are_stripped_too(tmp_path: Path) -> 
         blob = json.dumps(evidence.model_dump(mode="json"))
         assert str(repo) not in blob
         assert repo.as_posix() not in blob
+
+
+@pytest.mark.parametrize("written", ["\udcf3", "\ufffd"], ids=["the byte", "a replacement"])
+def test_scanner_reported_paths_are_stripped_when_the_root_is_not_utf_8(
+    tmp_path: Path, written: str
+) -> None:
+    """Scanners write such a byte in one of two ways, and neither is the root's own."""
+    (tmp_path / "trivy.json").write_text(
+        json.dumps(json.loads(_TRIVY % {"root": f"{tmp_path.as_posix()}/caf{written}"})),
+        encoding="utf-8",
+    )
+
+    report = LocalArtifactCollector(
+        _release(), artifacts_dirs=[tmp_path], artifact_root=tmp_path / "caf\udcf3"
+    ).collect()
+
+    assert Path(report.evidence[0].metadata["artifact_name"]) == Path("services/api")
 
 
 def test_a_scanner_target_that_is_not_a_local_path_is_left_alone(tmp_path: Path) -> None:

@@ -1,10 +1,10 @@
-"""Text from outside that Python holds and no encoder accepts.
+"""Text from outside that Python holds and UTF-8 cannot.
 
 A character past U+FFFF, such as an emoji, can be written as two escapes: a
 surrogate pair. Half of a pair is no character. It comes from a text that was cut
 in the middle, and it is also how Python shows a byte of a file name that is not
-UTF-8. Writing the bundle failed on either one. A leaf module, so the readers and
-the paths can share it.
+UTF-8. The bundle and the reports are UTF-8, so neither can be written as it is.
+A leaf module, so the readers and the models can share it.
 """
 
 from __future__ import annotations

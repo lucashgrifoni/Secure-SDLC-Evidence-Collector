@@ -29,8 +29,10 @@ def attestations(tmp_path: Path) -> Path:
     return Path(shutil.copytree(_SAMPLE / "attestations", tmp_path / "attestations"))
 
 
-def _run(cli: Cli, tmp_path: Path, *inputs: object) -> tuple[int, str, dict[str, Any]]:
-    code, out, err = cli("run", *_IDENTITY, *inputs, "--output-dir", tmp_path / "out")
+def _run(
+    cli: Cli, tmp_path: Path, *inputs: object, options: tuple[str, ...] = ()
+) -> tuple[int, str, dict[str, Any]]:
+    code, out, err = cli(*options, "run", *_IDENTITY, *inputs, "--output-dir", tmp_path / "out")
     assert (tmp_path / "out" / "bundle.json").exists(), err
     bundle = json.loads((tmp_path / "out" / "bundle.json").read_text(encoding="utf-8"))
     return code, out + err, bundle
@@ -80,23 +82,44 @@ def test_half_a_character_in_a_report_does_not_end_the_run(
     assert "cut \ufffd" in json.dumps(bundle, ensure_ascii=False)
 
 
-@pytest.mark.integration
-def test_file_names_that_are_not_utf_8_are_recorded(
-    cli: Cli, tmp_path: Path, artifacts: Path, attestations: Path
-) -> None:
+@pytest.fixture
+def odd_names(artifacts: Path) -> Path:
+    """The sample artifacts, with three more files whose names are not UTF-8."""
     try:
         (artifacts / f"{_NAME}.txt").write_text("not a report", encoding="utf-8")
     except OSError:
         pytest.skip("this file system has only UTF-8 names")
+    shutil.copy(artifacts / "semgrep.sarif", artifacts / f"{_NAME}.sarif")
     (artifacts / f"{_NAME}-bad.sarif").write_text("{", encoding="utf-8")
-    shutil.copy(next(artifacts.glob("*.sarif")), artifacts / f"{_NAME}.sarif")
-    inputs = ["--artifacts-dir", artifacts, "--attestations-dir", attestations]
+    return artifacts
 
-    code, text, bundle = _run(cli, tmp_path, *inputs)
+
+@pytest.mark.integration
+def test_file_names_that_are_not_utf_8_are_recorded(
+    cli: Cli, tmp_path: Path, odd_names: Path, attestations: Path
+) -> None:
+    inputs = ["--artifacts-dir", odd_names, "--attestations-dir", attestations]
+
+    code, text, bundle = _run(cli, tmp_path, *inputs, "--artifact-root", tmp_path)
+
+    assert code == 0
+    assert r"relat\udcf3rio.txt" in text
+    (error,) = bundle["collection_errors"]
+    assert error["path"] == "artifacts/relat\ufffdrio-bad.sarif"
+    assert error["path"] in error["reason"]
+    assert "artifacts/relat\ufffdrio.sarif" in {
+        e["raw"]["artifact_path"] for e in bundle["evidence"] if e.get("raw")
+    }
+
+
+@pytest.mark.integration
+def test_the_log_lines_of_such_a_run_are_json(
+    cli: Cli, tmp_path: Path, odd_names: Path, attestations: Path
+) -> None:
+    inputs = ["--artifacts-dir", odd_names, "--attestations-dir", attestations]
+
+    code, text, _ = _run(cli, tmp_path, *inputs, options=("--json-logs",))
 
     assert code == 0
     assert "relat\ufffdrio.txt" in text
-    assert [Path(e["path"]).name for e in bundle["collection_errors"]] == [
-        "relat\ufffdrio-bad.sarif"
-    ]
-    assert "relat\ufffdrio-bad.sarif" in bundle["collection_errors"][0]["reason"]
+    assert r"\udcf3" not in text

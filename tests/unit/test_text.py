@@ -20,14 +20,13 @@ _TEXTS = [
     pytest.param(f"ok {_HALF}", "ok \ufffd", id="half of a pair, at the end"),
     pytest.param(f"{_HALF}{_ESCAPED}", f"\ufffd{_EMOJI}", id="half of a pair, then a pair"),
     pytest.param(r"\udc4d\ud83d", "\ufffd\ufffd", id="the halves in the wrong order"),
-    pytest.param(r"\UD83D", None, id="not an escape"),
     pytest.param(r"\\ud83d", r"\ud83d", id="an escaped backslash, then plain text"),
     pytest.param(r"\\\ud83d", "\\\ufffd", id="an escaped backslash, then half of a pair"),
     pytest.param(r"\u00e9\n\"", 'é\n"', id="other escapes"),
 ]
 
 
-@pytest.mark.parametrize(("written", "read"), [p for p in _TEXTS if p.values[1] is not None])
+@pytest.mark.parametrize(("written", "read"), _TEXTS)
 def test_json_text_is_read_the_same_by_both_readers(
     tmp_path: Path, written: str, read: str
 ) -> None:
