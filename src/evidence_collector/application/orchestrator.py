@@ -150,6 +150,11 @@ def _at_most_conditional(summary: Summary) -> Summary:
     return summary
 
 
+def has_anchor_drift(bundle: EvidenceBundle) -> bool:
+    """Whether some evidence of ``bundle`` is of another release or commit."""
+    return bool(_release_anchor_drift(bundle.release, bundle.evidence))
+
+
 def rederive_risk_verdict(bundle: EvidenceBundle) -> EvidenceBundle:
     """Re-apply the risk mode recorded in ``bundle`` to its current evidence.
 
@@ -182,7 +187,7 @@ def rederive_risk_verdict(bundle: EvidenceBundle) -> EvidenceBundle:
         update={"release_status": assessment.base_release_status, "risk_assessment": None}
     )
     summary = apply_risk_mode(base, bundle.evidence, mode=mode, thresholds=thresholds)
-    if _release_anchor_drift(bundle.release, bundle.evidence):
+    if has_anchor_drift(bundle):
         summary = _at_most_conditional(summary)
     return bundle.model_copy(update={"summary": summary})
 

@@ -160,33 +160,28 @@ def _is_blocking_gap(gap: Gap, evaluations: Sequence[ControlEvaluation]) -> bool
     return True
 
 
-def _missing_critical_evidence(
-    controls: Sequence[ControlDefinition],
-    evaluations: Sequence[ControlEvaluation],
-) -> list[str]:
-    control_by_id = {c.control_id: c for c in controls}
+def missing_critical_evidence(evaluations: Sequence[ControlEvaluation]) -> list[str]:
+    """Name each required type that a critical or high control lacks."""
     labels: list[str] = []
     for evaluation in evaluations:
         if evaluation.evaluation_status != ControlEvaluationStatus.MISSING:
             continue
-        control = control_by_id.get(evaluation.control_id)
-        if control is None:
-            continue
-        if control.criticality not in {
+        if evaluation.criticality not in {
             ControlCriticality.CRITICAL,
             ControlCriticality.HIGH,
         }:
             continue
         for evidence_type in evaluation.missing_required_evidence_types:
-            label = f"{control.control_id}:{evidence_type.value}"
+            label = f"{evaluation.control_id}:{evidence_type.value}"
             if label not in labels:
                 labels.append(label)
     return labels
 
 
-def _count_statuses(
+def count_statuses(
     evaluations: Sequence[ControlEvaluation],
 ) -> tuple[int, int, int, int, int]:
+    """Count the controls that are met, partial, missing, waived and not applicable."""
     met = sum(1 for e in evaluations if e.evaluation_status == ControlEvaluationStatus.MET)
     partial = sum(1 for e in evaluations if e.evaluation_status == ControlEvaluationStatus.PARTIAL)
     missing = sum(1 for e in evaluations if e.evaluation_status == ControlEvaluationStatus.MISSING)
@@ -205,8 +200,8 @@ def build_summary(
     coverage = compute_coverage_score(controls, evaluations)
     confidence = compute_confidence_score(evaluations)
     release_status = compute_release_status(evaluations, gaps)
-    missing_critical = _missing_critical_evidence(controls, evaluations)
-    met, partial, missing, waived, not_applicable = _count_statuses(evaluations)
+    missing_critical = missing_critical_evidence(evaluations)
+    met, partial, missing, waived, not_applicable = count_statuses(evaluations)
     return Summary(
         evidence_coverage_score=coverage,
         confidence_score=confidence,

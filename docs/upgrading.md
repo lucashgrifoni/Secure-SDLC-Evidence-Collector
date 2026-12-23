@@ -78,6 +78,9 @@ Without the option the command accepts what it accepted before.
   bundle are the ones that the bundle renders. It exits `2` when one is not, and
   `3` when there is none or when it cannot tell, as with reports made before
   4.4.0.
+- `verify --consistency` checks that the summary, gaps and verdict follow from the
+  rest of the bundle, and exits `2` when they do not. Without the option, `verify`
+  reads a bundle that contradicts itself as before.
 - `enrich` writes the reports next to the bundle again whenever it writes the
   bundle, because they name its digest. It used to do that only when the verdict
   changed, so an edit made by hand to a report is now lost.
