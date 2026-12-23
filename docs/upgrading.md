@@ -39,6 +39,13 @@ New events under `--json-logs`: `evidence_commit_mismatch`,
 `absolute_path_recorded`, `no_evidence_source` and `collect_failed`. The
 `artifact_ignored` event can now come from `evaluate` as well.
 
+### `exceptions validate --catalog`
+
+A new option. With it, a waiver for a control that the catalog does not have is
+invalid, and the command exits `3`. Use it before a commit, where a wrong
+`control_id` is cheap to correct. `--catalog catalog` is the default catalog.
+Without the option the command accepts what it accepted before.
+
 ## 4.3.6
 
 ### YAML inputs
@@ -250,13 +257,6 @@ tool says about them does:
   that lasts more than 92 days. Their events have the texts in `warnings`.
 - `exceptions validate` and `exceptions list` go on after a file they cannot
   open, and report it like a file they cannot parse. They stopped there.
-
-### `exceptions validate --catalog`
-
-A new option. With it, a waiver for a control that the catalog does not have is
-invalid, and the command exits `3`. Use it before a commit, where a wrong
-`control_id` is cheap to correct. `--catalog catalog` is the default catalog.
-Without the option the command accepts what it accepted before.
 
 ### Error messages
 
