@@ -893,11 +893,14 @@ of memory or CPU. They can slow down or end a run. They do not change a verdict.
   The CLI uses `httpx` only for `--pull-request` and `--workflow-run`, against
   the GitHub API. On 22 December 2026 no published version of `httpx` had the
   fix.
-- `PyYAML` before 6.0.5, CVE-2026-142207: a base-60 number with many groups,
-  such as `1:1:1:1`, takes a time that grows with the square of its length. A
-  file of 0.5 MB took 9 seconds. The CLI reads YAML from `--attestations-dir`,
-  `--exceptions-dir` and `--catalog`. A new `pip install` gets a fixed version.
-  The Docker image and the GitHub Action of 4.3.5 have 6.0.3.
+- `PyYAML` before 6.0.5, CVE-2026-142207: a base-60 number with many places,
+  such as `1:1:1:1`, takes a time that grows with the square of its length. The
+  CLI reads YAML from `--attestations-dir`, `--exceptions-dir` and `--catalog`,
+  and up to 4.3.5 a file of 0.5 MB took 9 seconds. From 4.3.6 on the CLI refuses
+  such an integer past 1000 places with any PyYAML version, and the Docker image
+  and the GitHub Action have 6.0.5. Upgrading the collector with `pip` keeps an
+  older PyYAML, which a scanner still reports. To replace it, run
+  `pip install --upgrade "pyyaml>=6.0.5"`.
 
 Take YAML files only from people who can already change the pipeline, and set a
 time limit on the job.

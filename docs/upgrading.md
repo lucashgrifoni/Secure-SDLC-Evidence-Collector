@@ -6,6 +6,29 @@ top. [CHANGELOG.md](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collec
 lists every change. The [4.0.0](#400) and [3.0.0](#300) migrations are at the
 end of this page.
 
+## 4.3.6
+
+### YAML inputs
+
+Attestations, exceptions and control catalogs are now read the same way with
+every PyYAML version that the package accepts.
+
+- With PyYAML 6.0.4 or 6.0.5, a merge list could take the value of the wrong
+  mapping. In `<<: [*strict, *relaxed]`, where `relaxed` merges `strict` too,
+  the values of `relaxed` won. A critical control in a catalog written like that
+  became a medium one, and a missing threat model gave `conditional` instead of
+  `not_ready`. The first mapping of the list wins again, which is the YAML rule.
+  Two `<<` keys in one mapping both count again too: 6.0.5 used only the last.
+  A `pip install` of 4.3.5 or older gets PyYAML 6.0.5 today, so run `evaluate`
+  again if your files use merge lists. The Docker image and the GitHub Action
+  of 4.3.5 have 6.0.3 and are not affected.
+- A base-60 integer such as `1:30:00` is refused when it has more than 1000
+  places. So is any integer of more than 4300 digits, also in hexadecimal, octal
+  or binary. An attestation or exception with one is listed in
+  `collection_errors`, and a catalog with one gives exit code `3`.
+- A number too large to convert no longer ends the run without naming the file.
+  It is reported like the numbers above.
+
 ## 4.3.5
 
 ### garak reports
