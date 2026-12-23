@@ -18,8 +18,9 @@ from typing import IO, Any, Literal, cast
 
 from rich.markup import escape as _escape_markup
 
-# Control characters except the tab, line and paragraph separators, and the
-# marks that override the direction of the text.
+# Control characters except the tab, line and paragraph separators, the marks
+# that override the direction of the text, and half of a surrogate pair, which
+# no terminal encoding accepts.
 _UNSAFE = (
     *range(0x00, 0x09),
     *range(0x0A, 0x20),
@@ -28,6 +29,7 @@ _UNSAFE = (
     0x2029,
     *range(0x202A, 0x202F),
     *range(0x2066, 0x206A),
+    *range(0xD800, 0xE000),
 )
 _SPELLED_OUT = {code: chr(code).encode("unicode_escape").decode("ascii") for code in _UNSAFE}
 _JSON_ESCAPES = {code: f"\\u{code:04x}" for code in _UNSAFE}

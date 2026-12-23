@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from evidence_collector.text import well_formed
+
 __all__ = ["posix_path_in", "redact_path_in", "relative_to_root"]
 
 
@@ -79,7 +81,14 @@ def relative_to_root(path: Path, root: str | Path | None) -> Path:
     A path genuinely outside the root is still returned unchanged: making it
     relative would produce a `../../..` chain that leaks the same information
     while also being wrong.
+
+    The result goes into a record or a message and opens no file, so it has
+    U+FFFD in place of a byte of a file name that is not UTF-8.
     """
+    return Path(well_formed(str(_without_root(path, root))))
+
+
+def _without_root(path: Path, root: str | Path | None) -> Path:
     if root is None:
         return path
     root_path = Path(root).expanduser()
