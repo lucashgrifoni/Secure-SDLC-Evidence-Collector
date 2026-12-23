@@ -29,6 +29,7 @@ _ADVISORY_FIXES = {
     "filelock": Version("4.2.1"),  # GHSA-v4x8-3wr5-3wq8 and the rest of that batch
     "opentelemetry-api": Version("1.45.2"),  # GHSA-mf5v-w3w3-f6cg, GHSA-xcq7-p3pf-p88h
     "pydantic": Version("2.14.2"),  # CVE-2026-133424, CVE-2026-133429, CVE-2026-133426
+    "pyyaml": Version("6.0.5"),  # CVE-2026-142207
     "uv": Version("0.13.4"),  # GHSA-hq85-5cpj-mr62
     "virtualenv": Version("21.14.9"),  # GHSA-c978-59m8-c77v and the rest of that batch
 }
@@ -115,3 +116,11 @@ def test_workflow_pip_installs_are_hash_locked_or_local(path: Path) -> None:
             locked = "--require-hashes" in line
             local = "--no-deps" in line and ("-e ." in line or ".whl" in line)
             assert locked or local, f"{path.name}: unpinned install: {line}"
+
+
+def test_the_image_stages_pin_one_base_written_in_full() -> None:
+    """Dependabot skips a FROM that takes its tag from an ARG and also has a digest."""
+    stages = re.findall(r"(?m)^FROM (\S+)", Path("Dockerfile").read_text(encoding="utf-8"))
+    assert len(stages) == 2
+    assert len(set(stages)) == 1, "the wheels are built on the image that runs them"
+    assert re.fullmatch(r"python:3\.12-slim-bookworm@sha256:[0-9a-f]{64}", stages[0])

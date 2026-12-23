@@ -43,6 +43,7 @@ _REQUIRED_INPUTS = {
     "output-dir",
     "cra-context",
     "fedramp-class",
+    "strict-inputs",
 }
 
 # Renaming any of these is a breaking change for consumers.
@@ -88,6 +89,7 @@ def test_description_fits_the_marketplace_limit(action: dict[str, Any]) -> None:
         ("catalog", "--catalog"),
         ("cra-context", "--cra-context"),
         ("fedramp-class", "--fedramp-class"),
+        ("strict-inputs", "--strict-inputs"),
     ],
 )
 def test_input_is_forwarded_to_the_command(
@@ -320,6 +322,7 @@ _STEP_ENV = [
     "FEDRAMP_CLASS",
     "RISK_MODE",
     "EPSS_PERCENTILE_THRESHOLD",
+    "STRICT_INPUTS",
 ]
 
 
@@ -700,6 +703,57 @@ def test_collection_errors_and_the_gap_split_reach_the_summary(
     assert "- `artifacts/broken-0.sarif`: `not valid JSON`" in text
     assert "- `artifacts/broken-10.sarif`" not in text
     assert "- 2 more in the report" in text
+
+
+# --- strict inputs (MKC-04) --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "passed"), [("", False), ("false", False), ("true", True), ("True", True)]
+)
+def test_strict_inputs_reaches_the_command_only_when_it_is_on(
+    action: dict[str, Any], collect_step: dict[str, Any], tmp_path: Path, value: str, passed: bool
+) -> None:
+    assert action["inputs"]["strict-inputs"]["default"] == "false"
+
+    run = _run_collect_step(collect_step, tmp_path, cli="exit 3", env={"STRICT_INPUTS": value})
+
+    assert ("--strict-inputs" in run.cli_args) is passed
+
+
+def test_a_strict_inputs_value_that_is_neither_true_nor_false_stops_the_step(
+    collect_step: dict[str, Any], tmp_path: Path
+) -> None:
+    """Read as false, `yes` would turn the check off without a word."""
+    run = _run_collect_step(collect_step, tmp_path, cli="exit 0", env={"STRICT_INPUTS": "yes"})
+
+    assert run.code == 3
+    assert run.cli_args == []
+    assert (
+        "::error title=strict-inputs::strict-inputs must be true or false, not 'yes'."
+        in run.stdout.splitlines()
+    )
+
+
+def test_a_missing_directory_reaches_the_collector_when_inputs_are_strict(
+    collect_step: dict[str, Any], tmp_path: Path
+) -> None:
+    """Skipped by the step, a typo in the path would pass for a complete set."""
+    run = _run_collect_step(
+        collect_step,
+        tmp_path,
+        cli="exit 3",
+        env={
+            "ARTIFACTS_DIR": "scan-otput",
+            "ATTESTATIONS_DIR": "",
+            "STRICT_INPUTS": "true",
+        },
+        cwd=tmp_path,
+    )
+
+    assert run.cli_args[run.cli_args.index("--artifacts-dir") + 1] == "scan-otput"
+    assert "--attestations-dir" not in run.cli_args
+    assert "does not exist" not in run.stdout
 
 
 # --- release lineage (ADO-10, CON-05) ---------------------------------------

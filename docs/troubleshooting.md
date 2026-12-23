@@ -102,9 +102,10 @@ examples:
 
 An input directory that does not exist is a collection warning too
 (`directory not found`), as long as another input was found. To stop a
-pipeline on any of these, fail the step when `collection_errors` in
-`bundle.json` is not empty; the GitHub Action exposes the count as the
-`collection-errors` output.
+pipeline on any of these, pass `--strict-inputs` (`strict-inputs: true` in the
+GitHub Action): the command exits `3` and writes no bundle. To keep the bundle
+and decide in a later step, read `collection_errors` in `bundle.json`; the
+Action exposes the count as the `collection-errors` output.
 
 ## A file matched no parser
 
@@ -113,7 +114,7 @@ in `--artifacts-dir` that matches no supported format is skipped and listed
 after the summary:
 
 ```text
-1 file in --artifacts-dir matched no parser and was not collected:
+1 file matched no parser and was not collected:
   - ...\artifacts\notes.txt
 ```
 
@@ -122,8 +123,25 @@ Check that the scanner wrote one of the formats listed in the
 for example SARIF rather than a tool's own text output. An XML file that is not
 a JUnit report is listed here, and so is what this tool itself writes: a bundle,
 its reports and exports are not evidence for another run. Files in
-`--attestations-dir` must end in `.yaml`, `.yml` or `.json`; other files there
-are skipped without a message.
+`--attestations-dir` and `--exceptions-dir` must end in `.yaml`, `.yml` or
+`.json`; other files there are listed too, except a README. The files that keep
+an empty folder in git (`.gitkeep`, `.keep` and `.gitignore`) are never listed.
+
+With `--strict-inputs` any file in this list stops the command, so keep notes
+and logs out of the input directories.
+
+## Made for another commit than the release
+
+```text
+Made for another commit than the release (abcdef1234567890):
+  - artifacts/trivy.json: 1f1e10e1a204f7f5752ac0e964f04aacf09700f3
+```
+
+The file itself names the commit it describes, and it is not the one passed in
+`--commit-sha`. Usual causes are a report left over from an earlier build, a
+cached artifact, and a pull request where the scan ran on the merge commit and
+`--commit-sha` is the head of the branch. The verdict does not change; see
+[limitations §26](limitations.md).
 
 ## Exit 3: the command could not run
 
@@ -138,7 +156,14 @@ Exit `3` means no verdict was computed. The messages seen most often:
 - every input directory missing:
 
   ```text
-  none of the input directories exist (...); nothing was collected and no bundle was written
+  none of the input directories exist (...); relative paths are read from the current directory; nothing was collected and no bundle was written
+  ```
+
+- an input that `--strict-inputs` does not accept. The lines above this one name
+  each input:
+
+  ```text
+  --strict-inputs: 1 collection error, 2 files matched no parser; no bundle was written
   ```
 
 - a required option missing, or a value the option does not accept:
