@@ -356,9 +356,13 @@ def evaluate_control(
             )
             # Named once: the closing sentence lists only the other records.
             unsatisfying = [e for e in unsatisfying if e not in present_rec]
+        basis = (
+            "required evidence is present, but"
+            if control.required_evidence_types
+            else "it requires no evidence, and"
+        )
         rationale = (
-            f"Control {control.control_id} is partially satisfied: required "
-            f"evidence is present, but {'; '.join(lacking)}."
+            f"Control {control.control_id} is partially satisfied: {basis} {'; '.join(lacking)}."
         )
     else:
         status = ControlEvaluationStatus.MET

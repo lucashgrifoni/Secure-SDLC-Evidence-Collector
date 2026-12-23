@@ -125,6 +125,14 @@ inputs:
       collector could not run at all (exit 3)
     required: false
     default: "not_ready"
+  strict-inputs:
+    description: >-
+      'true' fails the step with exit 3 and no bundle when an input is not
+      evidence for this release: a file no parser recognises, a file or
+      directory that cannot be read, or a file made for another commit. The
+      evidence directories must then exist; set an unused one to ""
+    required: false
+    default: "false"
   python-version:
     description: "Python version used to run the collector"
     required: false
@@ -252,6 +260,7 @@ runs:
         FEDRAMP_CLASS: ${{ inputs.fedramp-class }}
         RISK_MODE: ${{ inputs.risk-mode }}
         EPSS_PERCENTILE_THRESHOLD: ${{ inputs.epss-percentile-threshold }}
+        STRICT_INPUTS: ${{ inputs.strict-inputs }}
       run: |
         set -euo pipefail
 
@@ -285,6 +294,19 @@ runs:
         fi
 
         extra_args=()
+        strict=""
+        case "$(printf '%s' "$STRICT_INPUTS" | tr '[:upper:]' '[:lower:]')" in
+          true)
+            strict=1
+            extra_args+=(--strict-inputs)
+            ;;
+          false | "") ;;
+          *)
+            # Read as false, a value such as `yes` would turn the check off.
+            annotate error strict-inputs "strict-inputs must be true or false, not '$STRICT_INPUTS'."
+            exit 3
+            ;;
+        esac
         if [ -n "$PULL_REQUEST" ]; then
           extra_args+=(--pull-request "$PULL_REQUEST")
         fi
@@ -303,12 +325,13 @@ runs:
         if [ -n "$BUILD_ID" ]; then
           extra_args+=(--build-id "$BUILD_ID")
         fi
-        if [ -d "$ARTIFACTS_DIR" ]; then
+        # With strict inputs the collector gets the missing directory and stops.
+        if [ -d "$ARTIFACTS_DIR" ] || { [ -n "$strict" ] && [ -n "$ARTIFACTS_DIR" ]; }; then
           extra_args+=(--artifacts-dir "$ARTIFACTS_DIR")
         elif [ -n "$ARTIFACTS_DIR" ]; then
           report_skipped_dir artifacts-dir "$ARTIFACTS_DIR" artifacts
         fi
-        if [ -d "$ATTESTATIONS_DIR" ]; then
+        if [ -d "$ATTESTATIONS_DIR" ] || { [ -n "$strict" ] && [ -n "$ATTESTATIONS_DIR" ]; }; then
           extra_args+=(--attestations-dir "$ATTESTATIONS_DIR")
         elif [ -n "$ATTESTATIONS_DIR" ]; then
           report_skipped_dir attestations-dir "$ATTESTATIONS_DIR" attestations

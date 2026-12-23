@@ -15,14 +15,14 @@
 #           path: scanner-output/
 #   evidence:
 #     needs: scan
-#     uses: lucashgrifoni/Secure-SDLC-Evidence-Collector/.github/workflows/reusable-evidence-collection.yml@v4.3.0
+#     uses: lucashgrifoni/Secure-SDLC-Evidence-Collector/.github/workflows/reusable-evidence-collection.yml@v4.3.6
 #     with:
 #       application: my-app
 #       repository: my-org/my-app
 #       release-id: ${{ github.ref_name }}
 #       artifact-name: scanner-output
 #       artifacts-dir: scanner-output
-#       collector-version: "4.3.0"
+#       collector-version: "4.3.6"
 #
 # The workflow installs the collector from PyPI: the version given in
 # ``collector-version``, or the latest release when it is empty (a notice
@@ -148,11 +148,20 @@ on:
           conditional release passes) or 'conditional'. 'none' is observe
           mode: the verdict is reported and the job passes, unless the
           collector could not run (exit 3).
+      strict-inputs:
+        type: boolean
+        required: false
+        default: false
+        description: >-
+          Fail the job with exit 3 and no bundle when an input is not evidence
+          for this release: a file no parser recognises, a file or directory
+          that cannot be read, or a file made for another commit. Needs
+          collector 4.4.0 or later.
       collector-version:
         type: string
         required: false
         default: ""
-        description: "Pin the collector version (e.g. '4.3.0'). Leave empty to use the most recent release on PyPI. Pinning is strongly recommended for reproducible pipelines."
+        description: "Pin the collector version (e.g. '4.3.6'). Leave empty to use the most recent release on PyPI. Pinning is strongly recommended for reproducible pipelines."
       python-version:
         type: string
         required: false
@@ -314,6 +323,7 @@ jobs:
           CRA_CONTEXT: ${{ inputs.cra-context }}
           FEDRAMP_CLASS: ${{ inputs.fedramp-class }}
           FAIL_ON: ${{ inputs.fail-on }}
+          STRICT_INPUTS: ${{ inputs.strict-inputs }}
         run: |
           set -euo pipefail
           # Observe mode: with `fail-on: none` the collector runs with the
@@ -361,6 +371,9 @@ jobs:
           fi
           if [ -n "$FEDRAMP_CLASS" ]; then
             args+=( --fedramp-class "$FEDRAMP_CLASS" )
+          fi
+          if [ "$STRICT_INPUTS" = "true" ]; then
+            args+=( --strict-inputs )
           fi
 
           # Outputs come only from a bundle this run wrote, not from one an

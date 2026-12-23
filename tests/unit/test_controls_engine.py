@@ -6,7 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from evidence_collector.controls import default_catalog, evaluate_controls
+from evidence_collector.controls import default_catalog, evaluate_controls, load_catalog
+from evidence_collector.controls.catalog import bundled_catalog_names, bundled_catalog_path
 from evidence_collector.controls.engine import evaluate_control
 from evidence_collector.domain.enums import (
     ConfidenceLevel,
@@ -362,6 +363,31 @@ def test_a_partial_rationale_names_failed_and_invalid_records_of_both_kinds() ->
         "not satisfy it: card-1 (invalid). Control is still considered partial."
     ]
     assert "Produce and attach" not in (gaps[0].remediation or "")
+
+
+@pytest.mark.parametrize("name", bundled_catalog_names())
+def test_no_rationale_claims_evidence_when_there_is_none(name: str) -> None:
+    """Some bundled controls only recommend evidence, so they are partial without any."""
+    evaluations = [
+        evaluate_control(control, [])[0] for control in load_catalog(bundled_catalog_path(name))
+    ]
+
+    assert [e.rationale for e in evaluations if "evidence is present" in e.rationale] == []
+
+
+def test_a_partial_rationale_says_that_the_control_requires_nothing() -> None:
+    control = _safety_control(recommended=(EvidenceType.MODEL_CARD, EvidenceType.THREAT_MODEL))
+    control = control.model_copy(update={"required_evidence_types": []})
+    card = _named(EvidenceType.MODEL_CARD, "card-1", EvidenceStatus.INVALID)
+
+    evaluation, _ = evaluate_control(control, [card])
+
+    assert evaluation.evaluation_status == ControlEvaluationStatus.PARTIAL
+    assert evaluation.rationale == (
+        "Control T-SAFETY is partially satisfied: it requires no evidence, and "
+        "recommended evidence threat_model is missing; recommended evidence card-1 "
+        "(invalid) of type model_card is present but did not satisfy it."
+    )
 
 
 def test_a_missing_rationale_says_a_failed_record_is_present_but_did_not_satisfy() -> None:

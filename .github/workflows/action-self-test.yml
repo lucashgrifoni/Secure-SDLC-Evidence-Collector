@@ -76,6 +76,8 @@ jobs:
           artifacts-dir: examples/sample_release/artifacts
           attestations-dir: examples/sample_release/attestations
           output-dir: evidence-out
+          # The sample is complete, so strict inputs must change nothing.
+          strict-inputs: true
           python-version: ${{ matrix.python-version }}
 
       # Python rather than `test`, so the same checks read Windows paths.
@@ -212,6 +214,7 @@ jobs:
       artifact-name: sample-scanner-output
       artifacts-dir: scanner-output
       fail-on: none
+      strict-inputs: true
       install-from-checkout: true
 
   reusable-workflow-check:
