@@ -131,6 +131,35 @@ def is_own_output(statement: dict[str, Any]) -> bool:
     return isinstance(verifier, dict) and str(verifier.get("id")).startswith(_OWN_VERIFIER)
 
 
+def source_commits(statement: dict[str, Any]) -> list[str]:
+    """The git commits a SLSA provenance says the build consumed.
+
+    They are in the v1 dependencies or the v0.2 materials. ``gitCommit`` is the
+    in-toto digest name for one. Older generators, npm among them, wrote the
+    commit as the ``sha1`` of a ``git+https`` source. Another predicate has none.
+    """
+    predicate = statement.get("predicate")
+    if not isinstance(predicate, dict):
+        return []
+    build_definition = predicate.get("buildDefinition")  # v1
+    sources = (
+        build_definition.get("resolvedDependencies")
+        if isinstance(build_definition, dict)
+        else predicate.get("materials")  # v0.2
+    )
+    commits: list[str] = []
+    for source in sources if isinstance(sources, list) else []:
+        digest = source.get("digest") if isinstance(source, dict) else None
+        if not isinstance(digest, dict):
+            continue
+        commit = digest.get("gitCommit")
+        if not commit and str(source.get("uri")).startswith("git+"):
+            commit = digest.get("sha1")
+        if isinstance(commit, str) and commit:
+            commits.append(commit)
+    return commits
+
+
 def find_statements(
     records: list[dict[str, Any]],
     matches: PredicateMatcher,

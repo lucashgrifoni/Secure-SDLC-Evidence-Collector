@@ -12,6 +12,7 @@ import typer
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._text import escape
+from evidence_collector.exporters._atomic import ensure_directory, long_paths_explained
 from evidence_collector.schema import bundle_json_schema_text
 
 
@@ -38,11 +39,12 @@ def register(app: typer.Typer) -> None:
             raise IsADirectoryError(
                 errno.EISDIR, "Output path exists as a directory", str(output_path)
             )
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_directory(output_path.parent)
         # Force LF so the artifact is byte-identical regardless of the OS that
         # generated it (the committed contract + its freshness gate depend on
         # this; Windows would otherwise translate \n to \r\n).
-        output_path.write_text(text, encoding="utf-8", newline="\n")
+        with long_paths_explained("it"):
+            output_path.write_text(text, encoding="utf-8", newline="\n")
         if is_json_logs():
             emit_event("schema_emitted", output=str(output_path))
         else:

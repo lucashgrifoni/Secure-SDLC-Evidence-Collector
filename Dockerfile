@@ -2,11 +2,11 @@
 # Minimal runtime image for the Secure SDLC Evidence Collector CLI.
 # Multi-stage to keep the final image slim and free of build toolchain.
 
-ARG PYTHON_VERSION=3.12
-
 # Base image pinned by multi-arch manifest digest (OpenSSF Scorecard
-# Pinned-Dependencies). Dependabot (docker ecosystem) refreshes the digest.
-FROM python:${PYTHON_VERSION}-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS builder
+# Pinned-Dependencies). The digest decides what is pulled and the tag only says
+# what it is. Write both in full in each FROM: Dependabot skips one that takes
+# its tag from an ARG. docs/release-readiness.md has the check before a release.
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS builder
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -25,7 +25,7 @@ RUN python -m pip install --require-hashes -r /requirements/pip.txt && \
     python -m pip wheel --wheel-dir /wheels --no-deps .
 
 
-FROM python:${PYTHON_VERSION}-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS runtime
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
