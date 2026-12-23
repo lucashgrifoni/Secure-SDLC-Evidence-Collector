@@ -206,8 +206,12 @@ def _acquire(lock: Path) -> tuple[int, bool]:
     for attempt in range(_LOCK_RETRIES):
         try:
             descriptor = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_EXCL | _BINARY, 0o600)
-            # Another writer may hold it for a moment, to see whether it is in use.
-            return descriptor, _hold(descriptor, attempts=_LOCK_RETRIES)
+            try:
+                # Another writer may hold it for a moment, to see whether it is in use.
+                return descriptor, _hold(descriptor, attempts=_LOCK_RETRIES)
+            except BaseException:  # Ctrl-C while it waits.
+                _release(lock, descriptor)
+                raise
         except FileExistsError as exc:
             abandoned, owner = _take_over(lock)
             if abandoned is None:

@@ -9,6 +9,7 @@ import os
 import socket
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from multiprocessing.process import BaseProcess
@@ -220,3 +221,24 @@ def test_a_writer_that_looks_at_a_new_lock_does_not_take_its_mark(
     monkeypatch.setattr(_atomic, "_system_lock", held_at_first)
 
     assert _GUARDED in _lock_while_writing(tmp_path, monkeypatch).splitlines()
+
+
+def test_an_interruption_while_the_mark_is_awaited_leaves_no_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctrl-C there left an empty lock, and nobody can take over a lock without a writer."""
+
+    def held_by_another(_descriptor: int) -> None:
+        raise BlockingIOError(errno.EAGAIN, "held by another process")
+
+    def interrupted(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_atomic, "_system_lock", held_by_another)
+        patch.setattr(time, "sleep", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            write_atomic(tmp_path / "bundle.json", "never written")
+
+    assert list(tmp_path.iterdir()) == []
+    write_atomic(tmp_path / "bundle.json", "new")
