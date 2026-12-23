@@ -46,6 +46,13 @@ invalid, and the command exits `3`. Use it before a commit, where a wrong
 `control_id` is cheap to correct. `--catalog catalog` is the default catalog.
 Without the option the command accepts what it accepted before.
 
+### More than one `--evidence`
+
+`evaluate` and `bundle` merge the files when `--evidence` is given more than
+once. They used to read the last one and say nothing about the others, so a
+command that repeated the option gets more evidence now, and its verdict can
+change. Two different records with one evidence id exit `3`.
+
 ## 4.3.6
 
 ### YAML inputs

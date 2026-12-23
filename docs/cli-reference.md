@@ -8,7 +8,7 @@ For a guided first run, start with [Getting started](getting-started.md).
 ```
 sdlc-evidence run                    # full pipeline: collect + evaluate + export
 sdlc-evidence collect                # walk directories, write evidence and collection errors as JSON
-sdlc-evidence evaluate               # evaluate an existing evidence list, export bundle
+sdlc-evidence evaluate               # evaluate the evidence files that collect wrote, export bundle
 sdlc-evidence bundle                 # partial alias of evaluate (no waivers, risk mode or --fail-on)
 sdlc-evidence controls               # print the active control catalog
 sdlc-evidence compare BEFORE AFTER   # diff two bundles (coverage, status, per-control)
@@ -151,6 +151,20 @@ not_ready` and does not accept `--owner-team`, `--exceptions-dir`,
 `--strict-inputs`, so waivers and the risk-weighted verdict cannot be applied
 through it. Passing any of those options exits `3`. Use `evaluate` when you need
 any of them.
+
+`--evidence` of `evaluate` and `bundle` can be given multiple times, with the
+file that `collect` wrote in each CI job:
+
+```bash
+sdlc-evidence evaluate --evidence scans.json --evidence attestations.json \
+  --application payments-api --repository acme/payments-api \
+  --release-id 1.0.0 --commit-sha "$(git rev-parse HEAD)" --output-dir output
+```
+
+The bundle has the records in the order of the files, so keep that order to get
+the same digest. A record that is in two files is kept once, and so is a
+collection error. Two different records with one evidence id exit `3`, because
+the bundle could not say which one it means.
 
 Every other command reports a verdict but never encodes it in the exit status —
 `compare`, `controls`, `plugins`, `schema`, `oscal` and `doctor` exit `0` on
