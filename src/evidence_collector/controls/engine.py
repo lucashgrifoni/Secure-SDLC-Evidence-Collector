@@ -64,7 +64,8 @@ def _select_by_type(
     return [e for e in evidence if e.evidence_type == evidence_type]
 
 
-def _is_satisfying(evidence: NormalizedEvidence) -> bool:
+def is_satisfying(evidence: NormalizedEvidence) -> bool:
+    """Whether ``evidence`` counts for a control that asks for its type."""
     return evidence.status in _SATISFYING_STATUSES
 
 
@@ -74,7 +75,7 @@ def _note_unsatisfying(
     """Add the candidates that are present but did not satisfy, once each."""
     seen = {e.evidence_id for e in noted}
     for candidate in candidates:
-        if not _is_satisfying(candidate) and candidate.evidence_id not in seen:
+        if not is_satisfying(candidate) and candidate.evidence_id not in seen:
             noted.append(candidate)
             seen.add(candidate.evidence_id)
 
@@ -136,13 +137,14 @@ def _records(records: Sequence[NormalizedEvidence]) -> str:
     return _summarize([f"{e.evidence_id} ({e.status.value})" for e in records])
 
 
-def _valid_exceptions_for(
+def exceptions_in_force(
     control_id: str,
     exceptions: Sequence[EvidenceException],
     application: str,
     release_id: str,
     now: datetime,
 ) -> list[EvidenceException]:
+    """The exceptions that waive ``control_id`` for this release at ``now``."""
     return [
         exc
         for exc in exceptions
@@ -211,7 +213,7 @@ def evaluate_control(
     so the auditor sees what the waiver is compensating for.
     """
     now = now or datetime.now(tz=UTC)
-    applicable_exceptions = _valid_exceptions_for(
+    applicable_exceptions = exceptions_in_force(
         control.control_id, exceptions, application, release_id, now
     )
     supporting_refs: list[str] = []
@@ -223,7 +225,7 @@ def evaluate_control(
 
     for evidence_type in control.required_evidence_types:
         candidates = _select_by_type(evidence, evidence_type)
-        satisfying = [e for e in candidates if _is_satisfying(e)]
+        satisfying = [e for e in candidates if is_satisfying(e)]
         _note_unsatisfying(candidates, unsatisfying)
         if not satisfying:
             missing_required.append(evidence_type)
@@ -254,7 +256,7 @@ def evaluate_control(
 
     for evidence_type in control.recommended_evidence_types:
         candidates = _select_by_type(evidence, evidence_type)
-        satisfying = [e for e in candidates if _is_satisfying(e)]
+        satisfying = [e for e in candidates if is_satisfying(e)]
         _note_unsatisfying(candidates, unsatisfying)
         if not satisfying:
             missing_recommended.append(evidence_type)

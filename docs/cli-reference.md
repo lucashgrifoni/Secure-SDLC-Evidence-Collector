@@ -314,7 +314,8 @@ verdict again from the control evaluations, the evidence and the risk assessment
 in the bundle. It names each part that differs and exits `2`. A bundle whose
 verdict was edited to `ready` on its own is found this way, with no digest to
 compare. One where every part was edited to agree is not: that takes `--expected`
-or a signature. The coverage score needs the control catalog and is not checked.
+or a signature. The control catalog is not read, so the coverage score and the
+types of evidence that each control asks for are taken as the bundle has them.
 
 Release status is **derived from the criticality of gaps**, never from the
 numeric score, so a cosmetic "high score" cannot override a missing

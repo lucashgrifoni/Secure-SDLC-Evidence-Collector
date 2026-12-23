@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -52,12 +53,10 @@ def _control(data: Bundle, status: str) -> Bundle:
     [
         [],
         _ATTESTATIONS,
-        [*_ATTESTATIONS, "--exceptions-dir", _SAMPLE / "exceptions"],
-        ["--exceptions-dir", _SAMPLE / "exceptions"],
         ["--risk-mode", "epss-weighted"],
         ["--catalog", "catalog-osps-baseline.yaml"],
     ],
-    ids=["gaps", "ready", "waivers", "waived gaps", "risk mode", "other catalog"],
+    ids=["gaps", "ready", "risk mode", "other catalog"],
 )
 def test_a_bundle_of_the_tool_agrees_with_itself(
     cli: Cli, tmp_path: Path, options: list[str | Path]
@@ -108,6 +107,54 @@ def test_evidence_of_another_commit_lowers_the_verdict_and_agrees(cli: Cli, tmp_
     assert _check(cli, _change(bundle, forge))[0] == 2
 
 
+@pytest.mark.integration
+def test_a_changed_artifact_lowers_the_verdict_and_agrees(cli: Cli, tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    shutil.copytree(_SAMPLE / "artifacts", artifacts)
+    evidence, out = tmp_path / "evidence.json", tmp_path / "out"
+    root = ["--artifact-root", tmp_path]
+    inputs = ["--artifacts-dir", artifacts, *_ATTESTATIONS]
+    collect = ["--release-id", "2026.04.10", "--commit-sha", "abcdef1234567890"]
+    code, _, err = cli("collect", *collect, *inputs, *root, "--output", evidence)
+    assert code == 0, err
+    changed = next(p for p in sorted(artifacts.rglob("*.json")) if p.name.startswith("sbom"))
+    changed.write_text(changed.read_text("utf-8") + "\n", encoding="utf-8")
+    options = ["--evidence", evidence, "--verify-artifacts", *root, "--output-dir", out]
+    cli("evaluate", *_IDENTITY, *options)
+    bundle = out / "bundle.json"
+    data = json.loads(bundle.read_text("utf-8"))
+    assert data["summary"]["release_status"] == "conditional"
+    assert data["collection_errors"]
+
+    assert _check(cli, bundle) == (0, [])
+    assert _check(cli, _change(bundle, _ready))[0] == 2
+
+
+@pytest.mark.integration
+def test_a_waiver_agrees_while_it_is_in_force(cli: Cli, tmp_path: Path) -> None:
+    waivers = tmp_path / "waivers"
+    waivers.mkdir()
+    waiver = {
+        **{"exception_id": "EXC-1", "control_id": "ORG-CODE-REVIEW", "approver": "lead"},
+        **{"approved_at": "2026-01-01T00:00:00Z", "expires_at": "2099-01-01T00:00:00Z"},
+        "justification": "The review of this release is recorded in another system.",
+    }
+    (waivers / "waiver.json").write_text(json.dumps(waiver), encoding="utf-8")
+    bundle = _run(cli, tmp_path / "out", "--exceptions-dir", waivers)
+    waived = _control(json.loads(bundle.read_text("utf-8")), "waived")
+    assert waived["exception_refs"] == ["EXC-1"]
+    assert _check(cli, bundle) == (0, [])
+
+    def expire(data: Bundle) -> None:
+        for waiver in data["exceptions"]:
+            waiver["approved_at"] = "2020-01-01T00:00:00Z"
+            waiver["expires_at"] = "2020-02-01T00:00:00Z"
+
+    code, problems = _check(cli, _change(bundle, expire))
+    assert code == 2
+    assert "the ones in force for it are none" in problems[0]
+
+
 def _ready(data: Bundle) -> None:
     data["summary"]["release_status"] = "ready"
 
@@ -139,6 +186,40 @@ def _no_critical(data: Bundle) -> None:
     data["summary"]["missing_critical_evidence"] = []
 
 
+def _not_applicable(data: Bundle) -> None:
+    control = _control(data, "missing")
+    control["evaluation_status"], control["missing_required_evidence_types"] = "not_applicable", []
+    control["missing_recommended_evidence_types"] = []
+
+
+def _met_by_nothing(data: Bundle) -> None:
+    _not_applicable(data)
+    _control(data, "not_applicable")["evaluation_status"] = "met"
+
+
+def _failed_evidence(data: Bundle) -> None:
+    ref = _control(data, "met")["evidence_refs"][0]
+    next(e for e in data["evidence"] if e["evidence_id"] == ref)["status"] = "failed"
+
+
+def _evidence_of_a_missing_type(data: Bundle) -> None:
+    record = json.loads(json.dumps(data["evidence"][0]))
+    record["evidence_id"], record["status"] = "EV-ADDED", "passed"
+    record["evidence_type"] = _control(data, "missing")["missing_required_evidence_types"][0]
+    data["evidence"].append(record)
+
+
+def _mode_off(data: Bundle) -> None:
+    summary = data["summary"]
+    counts = ("exploitable_cve_count", "kev_cve_count", "kev_ransomware_cve_count")
+    summary["risk_assessment"] = {
+        **dict.fromkeys([*counts, "high_epss_cve_count"], 0),
+        **{"mode": "off", "epss_percentile_threshold": 0.7},
+        "base_release_status": summary["release_status"],
+    }
+    summary["release_status"] = "ready"
+
+
 def _confidence(data: Bundle) -> None:
     data["summary"]["confidence_score"] = 1
 
@@ -153,6 +234,11 @@ def _confidence(data: Bundle) -> None:
         (_low_gaps, "no critical gap for"),
         (_control_met, "is met, and its missing evidence makes it missing"),
         (_nothing_missing, "is missing, and its missing evidence makes it partial"),
+        (_not_applicable, "is not_applicable, and its missing evidence makes it met"),
+        (_met_by_nothing, "is met and names no evidence"),
+        (_failed_evidence, "which is failed"),
+        (_evidence_of_a_missing_type, "and the bundle has evidence of that type"),
+        (_mode_off, "has the mode off, which writes no assessment"),
         (_no_critical, "summary.missing_critical_evidence is []"),
         (_confidence, "summary.confidence_score is 1,"),
     ],

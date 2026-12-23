@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from evidence_collector import __version__
-from evidence_collector.controls.engine import _is_satisfying
+from evidence_collector.controls.engine import is_satisfying
 from evidence_collector.domain.enums import (
     ControlCriticality,
     ControlEvaluationStatus,
@@ -62,7 +62,7 @@ def build_gap_sarif(bundle: EvidenceBundle, *, artifact_uri: str = "bundle.json"
     remediation = _remediation_by_control(bundle)
     # Types with a record that is present but did not satisfy, as the engine
     # decides it, so a failed scan is not reported as an absent one.
-    failed_types = frozenset(e.evidence_type for e in bundle.evidence if not _is_satisfying(e))
+    failed_types = frozenset(e.evidence_type for e in bundle.evidence if not is_satisfying(e))
     return {
         "$schema": SARIF_SCHEMA,
         "version": SARIF_VERSION,
