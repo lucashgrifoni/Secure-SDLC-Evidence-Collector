@@ -131,12 +131,12 @@ _CYCLONEDX_JUSTIFICATION_TO_OPENVEX: dict[str, str] = {
 def _vex_id(bundle: EvidenceBundle, statements: list[dict[str, Any]], timestamp: str) -> str:
     """Deterministic OpenVEX document id derived from bundle inputs and content.
 
-    Using ``uuid5`` over a stable concatenation of bundle fields keeps
-    the id reproducible across runs on identical inputs, which matters
-    for downstream verifiers that hash the VEX document. The statements'
-    digest and the document ``timestamp`` are part of the payload so two
-    documents with different content for the same release never share an
-    id (the ``version`` stays 1).
+    Using ``uuid5`` over a stable concatenation of bundle fields gives one
+    bundle one id, however often it is exported, which matters for downstream
+    verifiers that hash the VEX document. The statements' digest and the
+    document ``timestamp`` are part of the payload so two documents with
+    different content for the same release never share an id (the ``version``
+    stays 1). Two runs on the same inputs have two timestamps, and so two ids.
     """
     statements_digest = hashlib.sha256(
         json.dumps(statements, sort_keys=True, separators=(",", ":")).encode("utf-8")

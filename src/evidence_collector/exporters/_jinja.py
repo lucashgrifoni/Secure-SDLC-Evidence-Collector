@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from functools import cache
 from importlib.resources import files
 
@@ -17,6 +18,12 @@ from evidence_collector.controls.waivers import (
 )
 from evidence_collector.domain.models import EvidenceBundle, EvidenceException
 from evidence_collector.scoring.risk import risk_weighted_status
+
+_COUNT_NAMES = (
+    *("critical", "high", "medium", "low", "info", "unknown"),
+    *("total", "failures", "failed", "errors", "skipped"),
+)
+_COUNT_RANK = {name: rank for rank, name in enumerate(_COUNT_NAMES)}
 
 # `select_autoescape` matches on the *suffix* of the template name, and every
 # template here ends in `.j2`. `select_autoescape(["html", "xml"])` therefore
@@ -57,10 +64,21 @@ def get_environment() -> Environment:
     env.filters["upper_or_dash"] = _upper_or_dash
     env.filters["md"] = md_escape
     env.filters["md_code"] = md_code
+    env.filters["in_count_order"] = in_count_order
     env.globals["split_exceptions"] = split_exceptions
     env.globals["coverage_warnings"] = coverage_warnings
     env.globals["risk_weighted_status"] = risk_weighted_status
     return env
+
+
+def in_count_order(counts: Mapping[str, int]) -> list[tuple[str, int]]:
+    """The counts of a record, most severe first, and the names without a rank after them.
+
+    The order of the dict is not one to rely on: bundle.json sorts its keys, so
+    a report rendered again from the file would differ from the first one.
+    """
+    last = len(_COUNT_RANK)
+    return sorted(counts.items(), key=lambda item: (_COUNT_RANK.get(item[0], last), item[0]))
 
 
 def split_exceptions(

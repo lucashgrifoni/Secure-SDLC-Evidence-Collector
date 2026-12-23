@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -16,6 +19,8 @@ from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._text import escape
 from evidence_collector.exporters._atomic import write_atomic
+
+logger = logging.getLogger(__name__)
 
 
 class OscalKind(StrEnum):
@@ -75,7 +80,8 @@ def register(app: typer.Typer) -> None:
         """Render the control catalog or assessment results as OSCAL 1.1.x JSON.
 
         `--kind catalog` (default) emits the built-in control catalog, or the
-        file passed with `--catalog`.
+        file passed with `--catalog`. Its `last-modified` is the current time,
+        or the time in the SOURCE_DATE_EPOCH variable.
 
         `--kind assessment-results --bundle bundle.json` emits the OSCAL
         Assessment Results document that maps the bundle's control
@@ -84,17 +90,15 @@ def register(app: typer.Typer) -> None:
         same bundle, embedded as base64 in back-matter.
         """
         if kind is OscalKind.catalog:
-            from evidence_collector.controls import default_catalog, load_catalog
+            from evidence_collector.controls.catalog import catalog_with_provenance
             from evidence_collector.exporters.oscal import (
                 OscalControlTokenCollisionError,
                 export_oscal_catalog,
             )
 
-            controls = (
-                load_catalog(catalog_path) if catalog_path is not None else list(default_catalog())
-            )
+            controls, ref = catalog_with_provenance(catalog_path)
             try:
-                catalog = export_oscal_catalog(controls)
+                catalog = export_oscal_catalog(controls, ref, _source_date())
             except OscalControlTokenCollisionError as exc:
                 report_error("Cannot render the catalog as OSCAL", exc, event="oscal_failed")
                 raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
@@ -120,6 +124,20 @@ def register(app: typer.Typer) -> None:
             raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
         payload = json.dumps(results, indent=2, sort_keys=True, ensure_ascii=False)
         _write_or_echo(payload, output_path, label="OSCAL Assessment Results", inputs=[bundle_path])
+
+
+def _source_date() -> datetime | None:
+    """The date in SOURCE_DATE_EPOCH, which a reproducible build sets, or None."""
+    value = os.environ.get("SOURCE_DATE_EPOCH")
+    if not value:
+        return None
+    try:
+        return datetime.fromtimestamp(int(value), tz=UTC)
+    except (OSError, OverflowError, ValueError):
+        logger.warning(
+            "SOURCE_DATE_EPOCH is not a time in seconds since 1970; the catalog has the current one"
+        )
+        return None
 
 
 def _write_or_echo(

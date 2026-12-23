@@ -1,8 +1,8 @@
-"""Deterministic JSON exporter for the evidence bundle.
+"""JSON exporter for the evidence bundle.
 
-The bundle is serialized with stable key ordering and ISO 8601 timestamps.
-Determinism is a hard requirement: identical input must produce byte-for-byte
-identical output so downstream auditors can verify integrity hashes.
+The keys are sorted and the timestamps are ISO 8601, so one bundle always gives
+the same bytes. Two runs on the same inputs do not: each has its own times and
+``bundle_id``, which the structural digest of ``verify`` leaves out.
 """
 
 from __future__ import annotations
