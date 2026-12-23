@@ -41,6 +41,8 @@ and are not committed to the public repository.
       (`python -m pip install -e ".[dev]"`) on Linux **and** Windows.
 - [ ] Docker image builds from `Dockerfile` and runs the sample bundle as a
       non-root user.
+- [ ] `Dockerfile` pins the current digest of its base image, and a scan of the
+      built image has no HIGH or CRITICAL finding that a package update fixes.
 
 ## Dogfood gates
 
@@ -193,4 +195,8 @@ docker build -t sdlc-evidence:check . && \
       --release-id 2026.04.10 --commit-sha abcdef1234567890 \
       --artifacts-dir /data/artifacts --attestations-dir /data/attestations \
       --output-dir /tmp/bundle
+
+# Base image: the digest to pin, then a scan of the image built above
+docker buildx imagetools inspect python:3.12-slim-bookworm --format '{{.Manifest.Digest}}'
+trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 sdlc-evidence:check
 ```

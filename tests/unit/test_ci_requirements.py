@@ -115,3 +115,11 @@ def test_workflow_pip_installs_are_hash_locked_or_local(path: Path) -> None:
             locked = "--require-hashes" in line
             local = "--no-deps" in line and ("-e ." in line or ".whl" in line)
             assert locked or local, f"{path.name}: unpinned install: {line}"
+
+
+def test_the_image_stages_pin_one_base_written_in_full() -> None:
+    """Dependabot skips a FROM that takes its tag from an ARG and also has a digest."""
+    stages = re.findall(r"(?m)^FROM (\S+)", Path("Dockerfile").read_text(encoding="utf-8"))
+    assert len(stages) == 2
+    assert len(set(stages)) == 1, "the wheels are built on the image that runs them"
+    assert re.fullmatch(r"python:3\.12-slim-bookworm@sha256:[0-9a-f]{64}", stages[0])

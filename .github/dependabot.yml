@@ -135,3 +135,7 @@ updates:
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"
+      # The image stays on the Python minor version that CI tests it with.
+      - dependency-name: "python"
+        update-types:
+          - "version-update:semver-minor"
