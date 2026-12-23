@@ -34,6 +34,7 @@ from evidence_collector.parsers._intoto import (
     first_subject_name,
     name_incomplete,
     read_statements,
+    source_commits,
 )
 
 SLSA_PROVENANCE_PREFIX = "https://slsa.dev/provenance/"
@@ -56,6 +57,8 @@ class ParsedProvenance:
     invocation_id: str | None = None
     source_repository: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+    # The commits of the git sources among the build's dependencies.
+    source_commits: list[str] = field(default_factory=list)
 
 
 def _optional_str(value: Any) -> str | None:
@@ -158,6 +161,7 @@ def parse_provenances(path: str | Path) -> list[ParsedProvenance]:
                 invocation_id=_invocation_id(predicate),
                 source_repository=_source_repository(predicate),
                 raw=record,
+                source_commits=source_commits(statement),
             )
         )
 

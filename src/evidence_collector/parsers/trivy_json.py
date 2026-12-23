@@ -26,7 +26,8 @@ Trivy's own ``pkg/types/report.go``. Note ``config`` — not
 
 ``Metadata.RepoDigests`` / ``Metadata.ImageID`` become the subject digest
 when the scan targeted an image, so container findings attach to what was
-actually scanned rather than to the release id.
+actually scanned rather than to the release id. When it targeted a git
+repository, ``Metadata.Commit`` says which commit was scanned.
 
 **SchemaVersion is pinned to 2.** Trivy publishes no JSON Schema for this
 format (aquasecurity/trivy discussion #7552), so the version field is the
@@ -87,6 +88,8 @@ class ParsedTrivyJson:
     image_id: str | None = None
     repo_digest: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+    # ``Metadata.Commit``: the commit scanned, when the target was a git repository.
+    commit: str | None = None
 
 
 def _optional_str(value: Any) -> str | None:
@@ -225,4 +228,5 @@ def parse_trivy_json(path: str | Path) -> ParsedTrivyJson:
         image_id=_optional_str(metadata.get("ImageID")),
         repo_digest=_repo_digest(metadata),
         raw=data,
+        commit=_optional_str(metadata.get("Commit")),
     )

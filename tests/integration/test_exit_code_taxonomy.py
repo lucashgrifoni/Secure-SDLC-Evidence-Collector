@@ -159,6 +159,28 @@ def test_run_exits_input_error_when_no_input_directory_exists(
     assert str(missing_artifacts) in result.output
 
 
+@pytest.mark.parametrize(
+    ("given", "hint"),
+    [
+        ("artifacts", True),
+        ("nope/artifacts", True),
+        ("absolute", False),
+        # What Git Bash turns `/workspace/artifacts` into before Docker sees it.
+        ("C:/Program Files/Git/workspace/artifacts", False),
+    ],
+)
+def test_a_missing_relative_directory_says_where_it_was_looked_for(
+    given: str, hint: bool, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    directory = str(tmp_path / "missing") if given == "absolute" else given
+    result = runner.invoke(app, _run_args(tmp_path / "out", "--artifacts-dir", directory))
+
+    assert result.exit_code == EXIT_INPUT_ERROR, result.output
+    assert "none of the input directories exist" in result.output
+    assert ("relative paths are read from the current directory" in result.output) is hint
+
+
 def test_a_partly_missing_input_set_stays_a_collection_error(
     runner: CliRunner, tmp_path: Path, sample_release_root: Path
 ) -> None:
