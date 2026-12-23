@@ -81,6 +81,12 @@ Without the option the command accepts what it accepted before.
 - `verify --consistency` checks that the summary, gaps and verdict follow from the
   rest of the bundle, and exits `2` when they do not. Without the option, `verify`
   reads a bundle that contradicts itself as before.
+- `verify` with no other option says on stderr that it compared nothing, and
+  still exits `0`. In the JSON logs the text is in `warnings`. A job that runs it
+  to check a bundle needs `--expected`.
+- `verify --artifact-root DIR` compares the files that the evidence was collected
+  from with the hashes in the bundle. It exits `2` when one changed, and `3` when
+  one is missing or none can be compared.
 - `enrich` writes the reports next to the bundle again whenever it writes the
   bundle, because they name its digest. It used to do that only when the verdict
   changed, so an edit made by hand to a report is now lost.
