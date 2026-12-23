@@ -307,7 +307,8 @@ and compares them with the ones in its folder, line endings aside. Each one is a
 a report that another version of the collector wrote in another way, or that
 names no version, as the ones before 4.4.0 do. What it proves is that the reports
 belong to that bundle. For the bundle itself, compare its digest with one you
-got some other way (`--expected`), or check its signature.
+got some other way (`--expected`), or check its signature. When you hand the
+reports to people who do not have the collector, sign the three files together.
 
 `verify --consistency` derives the counts, the gaps, the confidence score and the
 verdict again from the control evaluations, the evidence and the risk assessment

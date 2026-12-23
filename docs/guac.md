@@ -45,6 +45,7 @@ The container shape:
   "format": "guac-collect",
   "version": "1.0",
   "source": "secure-sdlc-evidence-collector",
+  "bundle_sha256": "<what sdlc-evidence verify prints>",
   "release": {
     "application": "payments-api",
     "repository": "acme/payments-api",

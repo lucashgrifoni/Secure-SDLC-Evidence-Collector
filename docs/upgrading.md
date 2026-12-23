@@ -84,6 +84,10 @@ Without the option the command accepts what it accepted before.
 - `enrich` writes the reports next to the bundle again whenever it writes the
   bundle, because they name its digest. It used to do that only when the verdict
   changed, so an edit made by hand to a report is now lost.
+- The documents made from a bundle name its digest too: `bundle_sha256` in the
+  OSCAL assessment results and in the GUAC container, `bundleSha256` in the
+  properties of the SARIF run, and `tooling` in the OpenVEX document, which also
+  has the collector version. The in-toto statement already had it as its subject.
 - The catalog that `oscal` writes has three more properties in its metadata,
   `catalog_origin`, `catalog_name` and `catalog_sha256`, with the values that a
   bundle records. Its `last-modified` date comes from `SOURCE_DATE_EPOCH` when
