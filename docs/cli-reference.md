@@ -18,6 +18,7 @@ sdlc-evidence plugins                # list parser and collector entry-point plu
 sdlc-evidence schema [--output PATH] # emit JSON Schema for EvidenceBundle
 sdlc-evidence doctor [--json]        # run local environment health checks
 sdlc-evidence verify BUNDLE_PATH     # recompute (and optionally verify) a bundle's structural SHA-256
+sdlc-evidence verify BUNDLE_PATH --reports  # also check the report.md and summary.html next to it
 sdlc-evidence enrich BUNDLE_PATH     # attach EPSS + CISA KEV intelligence; re-applies a recorded --risk-mode
 sdlc-evidence vex BUNDLE_PATH        # emit an OpenVEX document from a bundle
 sdlc-evidence statement BUNDLE_PATH  # wrap a bundle as an in-toto Statement v1
@@ -190,7 +191,7 @@ them, on every command, with a single-line explanation (`sdlc-evidence
 |---|---|---|
 | `0` | `ready`, or a command that does not gate | everywhere |
 | `1` | `conditional`; for `doctor`, a failed required check (see above) | `run`, `evaluate`, `bundle` (subject to `--fail-on`), `doctor` |
-| `2` | `not_ready`; for `verify --expected`, a digest that does not match | `run`, `evaluate`, `bundle`, `verify --expected` |
+| `2` | `not_ready`; for `verify`, a digest or a report that does not match | `run`, `evaluate`, `bundle`, `verify --expected`, `verify --reports` |
 | `3` | the command could not run: bad input, unreadable file, failed validation | every command |
 
 A wrapper can therefore branch on the code alone. Outside `doctor`, `1` means
@@ -298,6 +299,14 @@ a collection error, and `conditional` instead of `ready`. Paths start at
 `collect` follows them. Pass the option with `--fail-on conditional` or
 `--strict-inputs` to stop the job. It does not find a record that was edited in the evidence file; for that,
 compare the SHA-256 that `collect` prints ([limitations §28](limitations.md)).
+
+`verify --reports` renders `report.md` and `summary.html` again from the bundle
+and compares them with the ones in its folder, line endings aside. Each one is a
+`match`, a `mismatch` (exit `2`) or `not compared` (exit `3`). The last one is for
+a report that another version of the collector wrote in another way, or that
+names no version, as the ones before 4.4.0 do. What it proves is that the reports
+belong to that bundle. For the bundle itself, compare its digest with one you
+got some other way (`--expected`), or check its signature.
 
 Release status is **derived from the criticality of gaps**, never from the
 numeric score, so a cosmetic "high score" cannot override a missing

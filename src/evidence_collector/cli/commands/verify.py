@@ -8,24 +8,32 @@ they have is structurally identical to the one the producer signed.
 The ``verify`` command does exactly that: it strips the documented
 volatile fields, recomputes the structural SHA-256 and prints it. When
 the user passes ``--expected SHA``, the command also exits with code 2
-on drift so it can be wired into CI as a hard gate.
+on drift so it can be wired into CI as a hard gate. ``--reports`` does
+the same for the two reports next to the bundle, which people read.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import asdict
 from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
 from evidence_collector.application.integrity import structural_sha256
-from evidence_collector.cli._bundle_io import read_bundle_or_exit
+from evidence_collector.cli._bundle_io import load_bundle_or_exit, read_bundle_or_exit
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
+from evidence_collector.exporters.report_set import (
+    REPORT_RENDERERS,
+    ReportCheck,
+    ReportState,
+    check_reports,
+)
 
 
 def register(app: typer.Typer) -> None:
@@ -58,11 +66,23 @@ def register(app: typer.Typer) -> None:
                 ),
             ),
         ] = None,
+        reports: Annotated[
+            bool,
+            typer.Option(
+                "--reports",
+                help=(
+                    "Also compare the report.md and summary.html next to the bundle with "
+                    "what this bundle renders. Exits 2 when one is not the report of the "
+                    "bundle, and 3 when there is none or another version wrote it differently."
+                ),
+            ),
+        ] = False,
     ) -> None:
         """Recompute the structural SHA-256 of a bundle.json.
 
         Without `--expected`, prints the digest and exits 0.
         With `--expected`, exits 0 on match and 2 on drift.
+        With `--reports`, also checks the reports next to the bundle.
         Malformed JSON or unreadable files exit with code 3.
         """
         expected_norm = expected.strip().lower() if expected is not None else None
@@ -80,12 +100,18 @@ def register(app: typer.Typer) -> None:
             bundle_path, partial(structural_sha256, validate_schema=True), event="verify_failed"
         )
 
+        checked = _check_reports_or_exit(bundle_path) if reports else []
+        report_fields: dict[str, Any] = {"reports": [asdict(c) for c in checked]} if reports else {}
+
         if expected is None:
             if is_json_logs():
-                emit_event("verify_computed", bundle=str(bundle_path), sha256=actual)
+                emit_event(
+                    "verify_computed", bundle=str(bundle_path), sha256=actual, **report_fields
+                )
             else:
                 console.print(actual)
-            raise typer.Exit(code=0)
+                _print_reports(checked)
+            raise typer.Exit(code=_reports_exit_code(checked))
 
         match = actual == expected_norm
         if is_json_logs():
@@ -95,6 +121,7 @@ def register(app: typer.Typer) -> None:
                 sha256=actual,
                 expected=expected_norm,
                 match=match,
+                **report_fields,
             )
         else:
             if match:
@@ -104,4 +131,54 @@ def register(app: typer.Typer) -> None:
                     f"[status.bad]drift[/status.bad] · actual={actual} · expected={expected_norm}"
                 )
 
-        raise typer.Exit(code=0 if match else 2)
+            _print_reports(checked)
+
+        raise typer.Exit(code=_reports_exit_code(checked) if match else 2)
+
+
+def _check_reports_or_exit(bundle_path: Path) -> list[ReportCheck]:
+    bundle = load_bundle_or_exit(bundle_path, event="verify_failed")
+    try:
+        checked = check_reports(bundle, bundle_path.parent)
+    except OSError as exc:
+        report_error(
+            f"Could not read the reports next to {bundle_path}",
+            exc,
+            event="verify_failed",
+            bundle=str(bundle_path),
+            error_type=type(exc).__name__,
+        )
+        raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+    if not checked:
+        report_error(
+            f"--reports found no {' or '.join(REPORT_RENDERERS)} next to {bundle_path}",
+            event="verify_failed",
+            bundle=str(bundle_path),
+        )
+        raise typer.Exit(code=EXIT_INPUT_ERROR)
+    return checked
+
+
+def _reports_exit_code(checked: list[ReportCheck]) -> int:
+    states = {check.state for check in checked}
+    if ReportState.MISMATCH in states:
+        return 2
+    return EXIT_INPUT_ERROR if ReportState.NOT_COMPARED in states else 0
+
+
+def _print_reports(checked: list[ReportCheck]) -> None:
+    for check in checked:
+        console.print(f"{check.file}: {_describe(check)}")
+
+
+def _describe(check: ReportCheck) -> str:
+    if check.state is ReportState.MATCH:
+        return "[status.ok]match[/status.ok]"
+    if check.state is ReportState.MISMATCH:
+        return "[status.bad]mismatch[/status.bad] · this bundle does not render it"
+    reason = (
+        f"version {check.version} wrote it; run verify --reports with that version"
+        if check.version
+        else "it names no collector version, so 4.3 or older wrote it, or someone changed it"
+    )
+    return f"[status.warn]not compared[/status.warn] · {reason}"

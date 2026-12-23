@@ -528,17 +528,16 @@ not care which you choose.
   starting from `risk_assessment.base_release_status`. Re-enriching with
   a newer feed reflects that feed. A bundle built with the default
   `--risk-mode off` keeps its verdict and summary unchanged by `enrich`.
-- When `enrich` changes `release_status` or `risk_assessment`, it also
-  re-renders `report.md` and `summary.html` with the same renderers
+- `enrich` also re-renders `report.md` and `summary.html`, which name the
+  digest of the bundle, with the same renderers
   `run` uses, written together with the bundle (all or nothing). In
   place, the reports that exist next to the bundle are overwritten. With
   `--output` in another directory, each report is written next to the
   output only if the input bundle's directory had it; no report is
   created out of nothing. With `--output` as a different file in the
   input's own directory, the reports there still describe the input
-  bundle (which keeps its old verdict), so they are left alone and a
-  warning says so (`reports_left_alone` under `--json-logs`). When the
-  verdict does not change, the reports are left alone. A bundle that is
+  bundle, so they are left alone. When the verdict changed, a
+  warning says so (`reports_left_alone` under `--json-logs`). A bundle that is
   itself named `report.md` or `summary.html`, on either side, is never
   treated as a report or overwritten by one.
 - With only one feed, the source that was not supplied is not read as a

@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+from evidence_collector import __version__
+from evidence_collector.domain.digest import bundle_sha256
 from evidence_collector.domain.enums import ControlCriticality, ReleaseStatus
 from evidence_collector.domain.models import ControlEvaluation, EvidenceBundle, Gap, Summary
 from evidence_collector.exporters._atomic import write_atomic
@@ -55,11 +57,14 @@ def verdict_meaning(summary: Summary) -> str:
     return VERDICT_MEANINGS[summary.release_status]
 
 
-def bundle_to_markdown(bundle: EvidenceBundle) -> str:
+def bundle_to_markdown(bundle: EvidenceBundle, version: str = __version__) -> str:
+    """Render report.md. ``version`` is the collector version that it names."""
     env = get_environment()
     template = env.get_template("report.md.j2")
     return template.render(
         bundle=bundle,
+        collector_version=version,
+        bundle_digest=f"sha256:{bundle_sha256(bundle)}",
         verdict_word=VERDICT_WORDS[bundle.summary.release_status],
         verdict_meaning=verdict_meaning(bundle.summary),
         gaps=most_critical_first(bundle.gaps),

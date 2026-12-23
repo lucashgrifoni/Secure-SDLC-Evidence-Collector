@@ -98,7 +98,7 @@ A third hook, `sdlc-evidence-schema`, fails the commit when a vendored copy of t
 |---:|---|
 | 0 | `ready`, or a command that does not gate |
 | 1 | `conditional`, subject to `--fail-on`; for `doctor`, a failed required check |
-| 2 | `not_ready`; for `verify --expected`, a digest that does not match |
+| 2 | `not_ready`; for `verify`, a digest or a report that does not match |
 | 3 | The command could not run: bad input, unreadable file, failed validation |
 
 Every command, option and exit code is in the [CLI reference](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/blob/main/docs/cli-reference.md). Under `--json-logs` every line is a JSON event; the events are listed in [docs/json-logs.md](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/blob/main/docs/json-logs.md).
