@@ -39,6 +39,7 @@ from evidence_collector.domain.enums import (
     ControlFramework,
 )
 from evidence_collector.domain.models import (
+    CatalogRef,
     ControlDefinition,
     ControlEvaluation,
     EvidenceBundle,
@@ -112,8 +113,16 @@ def _control_to_oscal(control: ControlDefinition, token: str) -> dict[str, Any]:
     }
 
 
-def export_oscal_catalog(controls: Iterable[ControlDefinition]) -> dict[str, Any]:
-    """Render the catalog as a single OSCAL Catalog JSON document."""
+def export_oscal_catalog(
+    controls: Iterable[ControlDefinition],
+    source: CatalogRef | None = None,
+    modified: datetime | None = None,
+) -> dict[str, Any]:
+    """Render the catalog as a single OSCAL Catalog JSON document.
+
+    ``source`` names the catalog file in the document. ``modified`` is its
+    ``last-modified`` date, which OSCAL requires, and the current time when None.
+    """
     controls_list = list(controls)
     tokens = _control_tokens(c.control_id for c in controls_list)
 
@@ -133,7 +142,7 @@ def export_oscal_catalog(controls: Iterable[ControlDefinition]) -> dict[str, Any
     ]
 
     catalog_uuid = str(uuid.uuid5(_OSCAL_NAMESPACE, "catalog:secure-sdlc-evidence-collector"))
-    last_modified = _oscal_datetime(datetime.now(tz=UTC))
+    last_modified = _oscal_datetime(modified or datetime.now(tz=UTC))
 
     document: dict[str, Any] = {
         "catalog": {
@@ -147,7 +156,8 @@ def export_oscal_catalog(controls: Iterable[ControlDefinition]) -> dict[str, Any
                     {
                         "name": "source",
                         "value": "https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector",
-                    }
+                    },
+                    *_catalog_props(source),
                 ],
             },
             "groups": groups,
@@ -580,13 +590,13 @@ def _reviewed_controls(
     }
 
 
-def _catalog_props(bundle: EvidenceBundle) -> list[dict[str, str]]:
-    if bundle.catalog is None:
+def _catalog_props(catalog: CatalogRef | None) -> list[dict[str, str]]:
+    if catalog is None:
         return []
     return [
-        {"name": "catalog_origin", "value": bundle.catalog.origin},
-        {"name": "catalog_name", "value": bundle.catalog.name},
-        {"name": "catalog_sha256", "value": bundle.catalog.sha256},
+        {"name": "catalog_origin", "value": catalog.origin},
+        {"name": "catalog_name", "value": catalog.name},
+        {"name": "catalog_sha256", "value": catalog.sha256},
     ]
 
 
@@ -610,7 +620,7 @@ def _assessment_plan(bundle: EvidenceBundle, scope: str, last_modified: str) -> 
     }
     metadata["props"] = [
         {"name": "environment", "value": bundle.application.environment},
-        *_catalog_props(bundle),
+        *_catalog_props(bundle.catalog),
     ]
     no_ssp = (
         "No OSCAL system security plan is published. The system assessed is "
@@ -666,7 +676,7 @@ def _assessment_plan_resource(
         ),
         "base64": _base64_payload("assessment-plan.json", "application/oscal+json", plan),
     }
-    props = _catalog_props(bundle)
+    props = _catalog_props(bundle.catalog)
     if props:
         resource["props"] = props
     return resource

@@ -943,7 +943,7 @@
       <td role="cell" class="free"><span class="k" aria-hidden="true">Produced by</span><div>{{ item.producer }}<span class="sub">{{ item.source.kind }}{% if item.manual %} · manual attestation{% endif %}</span></div></td>
       <td role="cell"><span class="k" aria-hidden="true">Status</span><div>{{ pill(item.status.value, tone, tone_glyph.get(tone, "dot")) }}</div></td>
       <td role="cell"><span class="k" aria-hidden="true">Confidence</span><div>{{ item.confidence.value }}</div></td>
-      <td role="cell" class="free"><span class="k" aria-hidden="true">Findings</span><div>{% for key, value in item.findings_count.items() if value %}{{ value }} {{ key }}{% if not loop.last %} · {% endif %}{% else %}none{% endfor %}</div></td>
+      <td role="cell" class="free"><span class="k" aria-hidden="true">Findings</span><div>{% for key, value in item.findings_count | in_count_order if value %}{{ value }} {{ key }}{% if not loop.last %} · {% endif %}{% else %}none{% endfor %}</div></td>
     </tr>
     {% endfor %}
   </tbody>

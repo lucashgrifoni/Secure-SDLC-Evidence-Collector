@@ -117,7 +117,7 @@ No evidence was collected.
 - **Summary:** {{ item.summary | md }}
 {% endif %}
 {% if item.findings_count %}
-- **Findings:** {% for key, value in item.findings_count.items() %}{{ key | md }}={{ value | md }}{% if not loop.last %} · {% endif %}{% endfor +%}
+- **Findings:** {% for key, value in item.findings_count | in_count_order %}{{ key | md }}={{ value | md }}{% if not loop.last %} · {% endif %}{% endfor +%}
 {% endif %}
 {% if item.raw %}
 - **Artifact:** `{{ (item.raw.artifact_path or item.raw.artifact_uri) | md_code }}` ({{ item.raw.integrity_hash | md or "no hash" }})

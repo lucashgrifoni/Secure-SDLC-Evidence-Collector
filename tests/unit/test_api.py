@@ -9,15 +9,33 @@ from __future__ import annotations
 import pytest
 
 fastapi = pytest.importorskip("fastapi")
+from fastapi.routing import APIRoute  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from evidence_collector import __version__  # noqa: E402
+from evidence_collector.api import get_app  # noqa: E402
 from evidence_collector.api.app import build_app  # noqa: E402
+from evidence_collector.schema import bundle_json_schema  # noqa: E402
 
 
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(build_app())
+
+
+def test_the_routes_are_the_documented_ones_and_only_read() -> None:
+    """The threat model relies on it: no route takes input or changes anything."""
+    routes = build_app().routes
+    methods = {route.path: route.methods for route in routes if isinstance(route, APIRoute)}
+
+    assert len(methods) == len(routes)
+    assert set(methods) == {"/healthz", "/version", "/schema", "/catalog", "/plugins"}
+    assert all(allowed == {"GET"} for allowed in methods.values())
+
+
+def test_the_app_is_built_once() -> None:
+    assert isinstance(get_app(), fastapi.FastAPI)
+    assert get_app() is get_app()
 
 
 def test_healthz_returns_ok(client: TestClient) -> None:
@@ -35,11 +53,7 @@ def test_version_matches_package(client: TestClient) -> None:
 def test_schema_returns_json_schema(client: TestClient) -> None:
     response = client.get("/schema")
     assert response.status_code == 200
-    payload = response.json()
-    # Pydantic's model_json_schema produces a Draft 2020-12 document
-    # with `properties` and `required` at the top level.
-    assert "properties" in payload
-    assert "required" in payload
+    assert response.json() == bundle_json_schema()
 
 
 def test_catalog_returns_thirteen_controls(client: TestClient) -> None:

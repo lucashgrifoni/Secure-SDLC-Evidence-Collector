@@ -58,6 +58,16 @@ invalid, and the command exits `3`. Use it before a commit, where a wrong
 `control_id` is cheap to correct. `--catalog catalog` is the default catalog.
 Without the option the command accepts what it accepted before.
 
+### Reports and the OSCAL catalog
+
+- The counts of a record have one order in `report.md` and `summary.html`:
+  severities first, then the totals of tests, then any other name. A report that
+  `enrich` writes again had them in alphabetical order.
+- The catalog that `oscal` writes has three more properties in its metadata,
+  `catalog_origin`, `catalog_name` and `catalog_sha256`, with the values that a
+  bundle records. Its `last-modified` date comes from `SOURCE_DATE_EPOCH` when
+  that variable is set, so two exports of one catalog can be the same file.
+
 ### More than one `--evidence`
 
 `evaluate` and `bundle` merge the files when `--evidence` is given more than
