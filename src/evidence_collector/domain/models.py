@@ -31,6 +31,7 @@ from evidence_collector.domain.enums import (
     ReleaseStatus,
     SubjectType,
 )
+from evidence_collector.text import well_formed
 
 # Versions the *bundle contract*, not the tool. It moves when the shape of a
 # bundle changes in a way a consumer must know about, which is why the
@@ -592,6 +593,7 @@ class CollectionError(_BaseModel):
         end of a path names the file and the start of a reason says what went
         wrong, so those are the parts kept.
         """
+        path, reason = well_formed(path), well_formed(reason)
         if len(path) > _COLLECTION_PATH_MAX:
             path = "..." + path[-(_COLLECTION_PATH_MAX - 3) :]
         if len(reason) > _COLLECTION_REASON_MAX:

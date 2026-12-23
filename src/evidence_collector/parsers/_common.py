@@ -20,6 +20,8 @@ import yaml
 from pydantic import ValidationError
 from yaml.constructor import ConstructorError
 
+from evidence_collector.text import load_json_text, well_formed
+
 logger = logging.getLogger(__name__)
 
 MAX_INPUT_BYTES = 25 * 1024 * 1024  # 25 MB; protects against accidental huge inputs
@@ -170,14 +172,14 @@ def decode_text(content: bytes, path: Path) -> str:
 
 
 def parse_json(text: str, path: Path) -> Any:
-    """``json.loads`` with every way it can fail raised as ``ParseError``.
+    """``load_json_text`` with every way it can fail raised as ``ParseError``.
 
     Deep nesting exhausts the stack (RecursionError), and an integer past
     CPython's 4300-digit limit (CVE-2020-10735) is a bare ValueError. Neither is
     a JSONDecodeError, and one escaping here would end the whole collection.
     """
     try:
-        return json.loads(text)
+        return load_json_text(text)
     except json.JSONDecodeError as exc:
         raise ParseError(f"Invalid JSON in {path}: {exc}") from exc
     except RecursionError as exc:
@@ -245,7 +247,7 @@ def split_json_lines(lines: Iterable[str]) -> JsonLines:
         if not line.strip():
             continue
         try:
-            record = json.loads(line)
+            record = load_json_text(line)
         except (RecursionError, ValueError):
             record = None
         if isinstance(record, dict):
@@ -362,6 +364,10 @@ class _BoundedSafeLoader(yaml.SafeLoader):
                 merged.extend(source.value)
         node.value = merged + own
         super().flatten_mapping(node)
+
+    def construct_scalar(self, node: yaml.ScalarNode | yaml.MappingNode) -> str:
+        """Read the two escapes that JSON writes for an emoji as one character."""
+        return well_formed(super().construct_scalar(node))
 
     def construct_yaml_int(self, node: yaml.ScalarNode) -> int:
         """Refuse an integer that is slow to read or that Python cannot write back."""

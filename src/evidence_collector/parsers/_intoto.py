@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
@@ -42,6 +41,7 @@ from evidence_collector.parsers._common import (
     read_artifact,
     split_json_lines,
 )
+from evidence_collector.text import load_json_text
 
 # Given a ``predicateType`` string, decide whether this is the predicate the
 # caller is looking for. Passed as a callable rather than a plain string so a
@@ -70,7 +70,7 @@ def decode_b64_statement(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, str):
         return None
     try:
-        obj = json.loads(base64.b64decode(value, validate=True))
+        obj = load_json_text(base64.b64decode(value, validate=True))
     # A deeply nested payload exhausts the stack inside `json.loads`. This
     # runs during collector detection, so letting RecursionError out aborted
     # the run before any parser had a chance to reject the file.
@@ -105,7 +105,7 @@ def json_records(text: str) -> JsonLines:
     """Every JSON object in ``text``: one document, or one per line of a JSONL."""
     # json.loads raises more than JSONDecodeError; see `parse_json`.
     try:
-        whole = json.loads(text)
+        whole = load_json_text(text)
     except (RecursionError, ValueError):
         whole = None
     if isinstance(whole, dict):

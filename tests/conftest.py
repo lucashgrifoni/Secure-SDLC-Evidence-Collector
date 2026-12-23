@@ -28,14 +28,15 @@ Cli = Callable[..., tuple[int, str, str]]
 def unsafe_characters(text: str) -> set[str]:
     """The characters of ``text`` that act on a terminal, by their Unicode properties.
 
-    Controls except the tab, line and paragraph separators, and the marks that
-    embed, override or isolate a direction.
+    Controls except the tab, line and paragraph separators, the marks that embed,
+    override or isolate a direction, and half of a surrogate pair, which ends the
+    command when it is printed.
     """
     marks = {"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
     return {
         char
         for char in set(text) - {"\t"}
-        if unicodedata.category(char) in {"Cc", "Zl", "Zp"}
+        if unicodedata.category(char) in {"Cc", "Cs", "Zl", "Zp"}
         or unicodedata.bidirectional(char) in marks
     }
 

@@ -23,6 +23,7 @@ from evidence_collector.cli._strict import StrictInputs, stop_on_unused_inputs
 from evidence_collector.cli._text import escape
 from evidence_collector.domain.models import CollectionError
 from evidence_collector.exporters._atomic import write_atomic
+from evidence_collector.text import well_formed
 
 
 def register(app: typer.Typer) -> None:
@@ -118,7 +119,7 @@ def register(app: typer.Typer) -> None:
                 CollectionError.clipped(error.path.as_posix(), error.reason).model_dump()
                 for error in report.errors
             ],
-            "ignored_files": [path.as_posix() for path in report.ignored],
+            "ignored_files": [well_formed(path.as_posix()) for path in report.ignored],
         }
         text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
         write_atomic(output_path, text, inputs=report.sources)

@@ -69,6 +69,7 @@ from evidence_collector.parsers.sbom import ParsedSbom
 from evidence_collector.parsers.trivy_json import ParsedTrivyJson
 from evidence_collector.parsers.zap import ParsedZap
 from evidence_collector.paths import relative_to_root
+from evidence_collector.text import well_formed
 
 _SAST_TOOLS: frozenset[str] = frozenset(
     {
@@ -305,7 +306,7 @@ def _strip_root(value: str, root: str | None) -> str:
             head, tail = value[: len(base)], value[len(base) :]
             if tail and _continues_a_name(tail[0]):
                 continue
-            inner = _strip_absolute(head, root)
+            inner = _strip_absolute(head, base)
             if inner is not None:
                 return inner + tail
     return value
@@ -317,11 +318,14 @@ def _continues_a_name(char: str) -> bool:
 
 
 def _root_spellings(root: str) -> list[str]:
-    """The forms the artifact root can appear in inside a scanner's own string."""
+    """The forms the artifact root can appear in inside a scanner's own string.
+
+    Text read from a report is well formed, so these are too.
+    """
     base = Path(root).expanduser()
-    spellings = [str(base)]
+    spellings = [well_formed(str(base))]
     try:
-        resolved = str(base.resolve())
+        resolved = well_formed(str(base.resolve()))
     except OSError:  # pragma: no cover - depends on filesystem state
         return spellings
     if resolved not in spellings:
@@ -344,7 +348,7 @@ def _strip_absolute(value: str, root: str) -> str | None:
 
 def _raw_ref(artifact: ParsedArtifact, root: str | None = None) -> RawEvidenceRef:
     return RawEvidenceRef(
-        artifact_path=relative_to_root(artifact.path, root).as_posix(),
+        artifact_path=well_formed(relative_to_root(artifact.path, root).as_posix()),
         integrity_hash=artifact.integrity_hash,
         content_type=artifact.content_type,
         size_bytes=artifact.size_bytes,

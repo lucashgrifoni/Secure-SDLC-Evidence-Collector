@@ -20,36 +20,33 @@ def redact_path_in(message: str, path: Path, relative: Path) -> str:
     leaks the absolute path even when the `path` field beside it was rewritten.
     A plain `str.replace` is not enough: `str(OSError)` renders the filename
     through `repr()`, which doubles every backslash, so `C:\\work\\a.json`
-    appears in the message as `C:\\\\work\\\\a.json` and never matches. Both
-    renderings are substituted, longest first so the doubled form is not
-    half-consumed by the plain one.
+    appears in the message as `C:\\\\work\\\\a.json` and never matches. It also
+    escapes a line break and a byte that is not UTF-8.
     """
     if path == relative:
         return message
-    renderings = sorted(
-        {str(path), str(path).replace("\\", "\\\\")},
-        key=len,
-        reverse=True,
-    )
-    replacements = {
-        str(path): str(relative),
-        str(path).replace("\\", "\\\\"): str(relative).replace("\\", "\\\\"),
-    }
-    for rendering in renderings:
-        message = message.replace(rendering, replacements[rendering])
+    for shown, replacement in zip(_renderings(path), _renderings(relative), strict=True):
+        message = message.replace(shown, replacement)
     return message
 
 
 def posix_path_in(message: str, path: Path) -> str:
     """Rewrite every rendering of `path` in `message` with forward slashes.
 
-    Covers the plain and the `repr()` (doubled backslash) renderings, as
-    `redact_path_in` does. A no-op on POSIX, where both are already the same.
+    Covers the plain and the `repr()` renderings, as `redact_path_in` does. A
+    no-op on POSIX for a name with nothing to escape.
     """
-    posix = path.as_posix()
-    for rendering in sorted({str(path).replace("\\", "\\\\"), str(path)}, key=len, reverse=True):
-        message = message.replace(rendering, posix)
+    for shown in _renderings(path):
+        message = message.replace(shown, path.as_posix())
     return message
+
+
+def _renderings(path: Path) -> tuple[str, str]:
+    """`path` as `repr()` writes it and as it is, longest first.
+
+    In the other order the plain one would consume half of the escaped one.
+    """
+    return repr(str(path))[1:-1], str(path)
 
 
 def relative_to_root(path: Path, root: str | Path | None) -> Path:
