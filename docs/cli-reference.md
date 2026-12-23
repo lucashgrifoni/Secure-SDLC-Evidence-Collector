@@ -310,9 +310,9 @@ belong to that bundle. For the bundle itself, compare its digest with one you
 got some other way (`--expected`), or check its signature. When you hand the
 reports to people who do not have the collector, sign the three files together.
 
-`verify --consistency` derives the counts, the gaps, the confidence score and the
-verdict again from the control evaluations, the evidence and the risk assessment
-in the bundle. It names each part that differs and exits `2`. A bundle whose
+`verify --consistency` evaluates each control again with the evidence and waivers
+in the bundle, and derives the gaps, the counts, the confidence score and the
+verdict from that. It names each part that differs and exits `2`. A bundle whose
 verdict was edited to `ready` on its own is found this way, with no digest to
 compare. One where every part was edited to agree is not: that takes `--expected`
 or a signature. The control catalog is not read, so the coverage score and the

@@ -152,7 +152,7 @@ def test_a_waiver_agrees_while_it_is_in_force(cli: Cli, tmp_path: Path) -> None:
 
     code, problems = _check(cli, _change(bundle, expire))
     assert code == 2
-    assert "the ones in force for it are none" in problems[0]
+    assert "has exception_refs EXC-1, and the evidence and waivers give none" in "\n".join(problems)
 
 
 def _ready(data: Bundle) -> None:
@@ -202,6 +202,17 @@ def _failed_evidence(data: Bundle) -> None:
     next(e for e in data["evidence"] if e["evidence_id"] == ref)["status"] = "failed"
 
 
+def _low_confidence(data: Bundle) -> None:
+    ref = _control(data, "met")["evidence_refs"][0]
+    next(e for e in data["evidence"] if e["evidence_id"] == ref)["confidence"] = "low"
+
+
+def _hidden_record(data: Bundle) -> None:
+    ref = _control(data, "met")["evidence_refs"][0]
+    record = dict(next(e for e in data["evidence"] if e["evidence_id"] == ref))
+    data["evidence"].append({**record, "evidence_id": "EV-HIDDEN"})
+
+
 def _evidence_of_a_missing_type(data: Bundle) -> None:
     record = json.loads(json.dumps(data["evidence"][0]))
     record["evidence_id"], record["status"] = "EV-ADDED", "passed"
@@ -220,6 +231,14 @@ def _mode_off(data: Bundle) -> None:
     summary["release_status"] = "ready"
 
 
+def _other_release(data: Bundle) -> None:
+    data["evidence"][0]["release_id"] = "2025.01.01"
+
+
+def _control_count(data: Bundle) -> None:
+    data["catalog"]["control_count"] += 1
+
+
 def _confidence(data: Bundle) -> None:
     data["summary"]["confidence_score"] = 1
 
@@ -232,12 +251,19 @@ def _confidence(data: Bundle) -> None:
         (_counts, "summary.controls_met is"),
         (_no_gaps, "no critical gap for"),
         (_low_gaps, "no critical gap for"),
-        (_control_met, "is met, and its missing evidence makes it missing"),
-        (_nothing_missing, "is missing, and its missing evidence makes it partial"),
-        (_not_applicable, "is not_applicable, and its missing evidence makes it met"),
-        (_met_by_nothing, "is met and names no evidence"),
-        (_failed_evidence, "which is failed"),
-        (_evidence_of_a_missing_type, "and the bundle has evidence of that type"),
+        (_control_met, "has evaluation_status met, and the evidence and waivers give missing"),
+        (
+            _nothing_missing,
+            "has evaluation_status missing, and the evidence and waivers give partial",
+        ),
+        (_not_applicable, "names no evidence, neither present nor missing"),
+        (_met_by_nothing, "names no evidence, neither present nor missing"),
+        (_failed_evidence, "has evaluation_status met, and the evidence and waivers give missing"),
+        (_low_confidence, "has confidence high, and the evidence and waivers give low"),
+        (_hidden_record, "EV-HIDDEN"),
+        (_evidence_of_a_missing_type, "give EV-ADDED"),
+        (_other_release, "is of another release or commit, and no collection error says so"),
+        (_control_count, "catalog.control_count is 14, and 13 are evaluated"),
         (_mode_off, "has the mode off, which writes no assessment"),
         (_no_critical, "summary.missing_critical_evidence is []"),
         (_confidence, "summary.confidence_score is 1,"),
