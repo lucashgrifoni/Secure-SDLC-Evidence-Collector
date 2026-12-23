@@ -8,6 +8,14 @@ end of this page.
 
 ## 4.4.0
 
+### Locks left by a killed process
+
+A write no longer exits `3` because of the lock of a process that was killed on
+the same machine. It takes the lock over and logs a warning that names the
+process and the files it left. A lock left by 4.3.x is still refused, so delete
+that one by hand, once. The refusal of a lock in use shows the `pid`, `host` and
+`started` of its writer.
+
 ### Strict inputs and new warnings
 
 `--strict-inputs` on `run`, `collect` and `evaluate`, and `strict-inputs` in the
@@ -189,14 +197,6 @@ had no source. The `@id` of a document changes with its content.
   release. The copy is deleted now.
 - On Windows, a path that is too long says so. It was reported as
   `No such file or directory`.
-
-### Locks left by a killed process
-
-A write no longer exits `3` because of the lock of a process that was killed on
-the same machine. It takes the lock over and logs a warning that names the
-process and the files it left. A lock left by 4.3.x is still refused, so delete
-that one by hand, once. The refusal of a lock in use shows the `pid`, `host` and
-`started` of its writer.
 
 ### `evaluate` and `bundle`
 
