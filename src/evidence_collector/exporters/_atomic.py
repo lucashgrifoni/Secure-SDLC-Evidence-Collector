@@ -34,11 +34,15 @@ same writer, for the same reason: the two must describe one bundle.
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import glob
 import logging
 import os
+import re
 import socket
 import stat
+import sys
 import time
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
@@ -61,14 +65,124 @@ _WINDOWS_PATH_LIMIT = 259
 _WINDOWS_FOLDER_LIMIT = _WINDOWS_PATH_LIMIT - 12
 _LOCK_RETRIES = 5
 _LOCK_RETRY_SECONDS = 0.05
+# Without it Windows changes the line ends of what goes through a descriptor.
+_BINARY = getattr(os, "O_BINARY", 0)
+# In a lock file: its writer also holds a lock of this system on the file, which
+# the system drops when the process ends, however it ends.
+_SYSTEM_LOCK = f"system-lock={sys.platform}"
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _system_lock(descriptor: int) -> None:
+        # Far past the end, because Windows does not let others read a locked byte.
+        os.lseek(descriptor, 1 << 30, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+
+else:
+    import fcntl
+
+    def _system_lock(descriptor: int) -> None:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def _busy(lock: Path) -> OSError:
+def _hold(descriptor: int, attempts: int = 1) -> bool:
+    """Take the system lock of an open file. False when another process has it."""
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(_LOCK_RETRY_SECONDS)
+        try:
+            _system_lock(descriptor)
+        except (BlockingIOError, PermissionError):
+            continue
+        except OSError:
+            return False  # This filesystem has no such locks.
+        return True
+    return False
+
+
+def _sign(descriptor: int, held: bool) -> None:
+    owner = [
+        f"pid={os.getpid()}",
+        f"host={socket.gethostname()}",
+        f"started={datetime.now(tz=UTC).isoformat()}",
+        *([_SYSTEM_LOCK] if held else []),
+    ]
+    content = "".join(f"{line}\n" for line in owner).encode("utf-8")
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    os.write(descriptor, content)
+    # After the write: a lock that is taken over is never without an owner.
+    os.ftruncate(descriptor, len(content))
+    os.fsync(descriptor)
+
+
+def _owner(lines: list[str]) -> str:
+    """The writer a lock names. Nothing else in the file is worth repeating."""
+    patterns = (r"pid=\d+", r"host=[\w.-]+", r"started=[\d:.T+-]+")
+    found = (next((line for line in lines if re.fullmatch(p, line)), "") for p in patterns)
+    return ", ".join(filter(None, found))
+
+
+def _busy(lock: Path, owner: str = "") -> OSError:
     return OSError(
         errno.EBUSY,
-        f"Another writer owns {lock}. If no sdlc-evidence process is still "
-        "running, delete only that lock file and retry; never delete the output "
-        "files or their .<name>~o backups",
+        f"Another writer owns {lock}{f' ({owner})' if owner else ''}. If no "
+        "sdlc-evidence process is still running, delete only that lock file and "
+        "retry; never delete the output files or their .<name>~o backups",
+    )
+
+
+def _open_lock(lock: Path) -> int:
+    """Open a lock that is there. Refuses a link, a pipe or a device of that name."""
+    if not stat.S_ISREG(os.lstat(lock).st_mode):
+        raise OSError(errno.EINVAL, "not a regular file", str(lock))
+    # The flags cover a change between the two calls. Windows has neither.
+    flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    return os.open(lock, os.O_RDWR | _BINARY | flags)
+
+
+def _take_over(lock: Path) -> tuple[int | None, str]:
+    """The descriptor of a lock whose writer has ended, now held by this process.
+
+    None when that is not certain. A lock without the mark comes from a version
+    that held none, and the system lock of another machine or another system may
+    not be visible from here. The second value is the writer the lock names.
+    """
+    owner = ""
+    try:
+        descriptor = _open_lock(lock)
+    except OSError:
+        return None, owner
+    taken = False
+    try:
+        with contextlib.suppress(OSError):
+            held = _hold(descriptor)
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            lines = os.read(descriptor, 4096).decode("utf-8", errors="replace").splitlines()
+            owner = _owner(lines)
+            known = {f"host={socket.gethostname()}", _SYSTEM_LOCK} <= set(lines)
+            # Its writer may have deleted it, as every writer does at the end,
+            # after this process opened it.
+            if held and known and os.path.samestat(os.fstat(descriptor), os.lstat(lock)):
+                _report_abandoned(lock, owner)
+                taken = True
+    finally:
+        if not taken:
+            os.close(descriptor)
+    return (descriptor if taken else None), owner
+
+
+def _report_abandoned(lock: Path, owner: str) -> None:
+    name = lock.name.removesuffix(".lock")
+    leftovers = sorted(path.name for path in lock.parent.glob(f"{glob.escape(name)}~[no]*"))
+    logger.warning(
+        "Taking over the lock that another process left on %s (%s).%s",
+        lock.with_name(name.removeprefix(".")),
+        owner,
+        f" Files left there: {', '.join(leftovers)}. A ~o file is the previous output, "
+        "and a ~n file can be deleted."
+        if leftovers
+        else "",
     )
 
 
@@ -91,12 +205,16 @@ def _refuses_new_files(directory: Path) -> bool:
     return False
 
 
-def _acquire(lock: Path) -> int:
+def _acquire(lock: Path) -> tuple[int, bool]:
+    """Open the lock file for this process. True when it was taken over, and so is held."""
     for attempt in range(_LOCK_RETRIES):
         try:
-            return os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            return os.open(lock, os.O_RDWR | os.O_CREAT | os.O_EXCL | _BINARY, 0o600), False
         except FileExistsError as exc:
-            raise _busy(lock) from exc
+            abandoned, owner = _take_over(lock)
+            if abandoned is None:
+                raise _busy(lock, owner) from exc
+            return abandoned, True
         except PermissionError as exc:
             if not _WINDOWS:
                 raise
@@ -194,27 +312,41 @@ def _output_locks(targets: list[Path]) -> Iterator[None]:
     sharing an --output-dir) never block each other, while two writers of the
     same file, or of overlapping report sets, still do. Locks are taken in
     sorted order and none is waited on, so overlapping sets cannot deadlock.
-    A killed process may leave a lock behind: confirm no writer is running,
-    then delete only the lock file.
+    The lock file stays open for as long as it is owned, which is how the next
+    writer tells a lock in use from one that a killed process left behind.
     """
-    acquired: list[Path] = []
+    acquired: list[tuple[Path, int]] = []
     try:
         locks = sorted({target.parent.resolve() / f".{target.name}.lock" for target in targets})
         for lock in locks:
             ensure_directory(lock.parent)
-            descriptor = _acquire(lock)
-            acquired.append(lock)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write(
-                    f"pid={os.getpid()}\nhost={socket.gethostname()}\n"
-                    f"started={datetime.now(tz=UTC).isoformat()}\n"
-                )
-                handle.flush()
-                os.fsync(handle.fileno())
+            descriptor, held = _acquire(lock)
+            acquired.append((lock, descriptor))
+            # Another writer may hold a new lock for a moment, to see whether it
+            # is in use. The wait comes last, so Ctrl-C in it leaves no lock.
+            _sign(descriptor, held or _hold(descriptor, attempts=_LOCK_RETRIES))
         yield
     finally:
-        for lock in reversed(acquired):
-            _unlink_quietly(lock)
+        for lock, descriptor in reversed(acquired):
+            _release(lock, descriptor)
+
+
+def _release(lock: Path, descriptor: int) -> None:
+    if not _WINDOWS:
+        # Before the close, so that no other process finds a lock nobody holds.
+        _unlink_quietly(lock)
+        os.close(descriptor)
+        return
+    # Windows does not delete an open file, and another writer may have this one
+    # open for a moment to look at it. If it takes the lock over instead, the
+    # file is its own to delete.
+    os.close(descriptor)
+    for _ in range(_LOCK_RETRIES):
+        try:
+            lock.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(_LOCK_RETRY_SECONDS)
 
 
 def _scratch(target: Path, kind: str) -> Path:
