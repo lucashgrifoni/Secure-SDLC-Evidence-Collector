@@ -153,19 +153,23 @@ def _take_over(lock: Path) -> tuple[int | None, str]:
         descriptor = _open_lock(lock)
     except OSError:
         return None, owner
-    with contextlib.suppress(OSError):
-        held = _hold(descriptor)
-        os.lseek(descriptor, 0, os.SEEK_SET)
-        lines = os.read(descriptor, 4096).decode("utf-8", errors="replace").splitlines()
-        owner = _owner(lines)
-        known = {f"host={socket.gethostname()}", _SYSTEM_LOCK} <= set(lines)
-        # Its writer may have deleted it, as every writer does at the end, after
-        # this process opened it.
-        if held and known and os.path.samestat(os.fstat(descriptor), os.lstat(lock)):
-            _report_abandoned(lock, owner)
-            return descriptor, owner
-    os.close(descriptor)
-    return None, owner
+    taken = False
+    try:
+        with contextlib.suppress(OSError):
+            held = _hold(descriptor)
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            lines = os.read(descriptor, 4096).decode("utf-8", errors="replace").splitlines()
+            owner = _owner(lines)
+            known = {f"host={socket.gethostname()}", _SYSTEM_LOCK} <= set(lines)
+            # Its writer may have deleted it, as every writer does at the end,
+            # after this process opened it.
+            if held and known and os.path.samestat(os.fstat(descriptor), os.lstat(lock)):
+                _report_abandoned(lock, owner)
+                taken = True
+    finally:
+        if not taken:
+            os.close(descriptor)
+    return (descriptor if taken else None), owner
 
 
 def _report_abandoned(lock: Path, owner: str) -> None:
@@ -202,16 +206,10 @@ def _refuses_new_files(directory: Path) -> bool:
 
 
 def _acquire(lock: Path) -> tuple[int, bool]:
-    """Open the lock file for this process, and say whether it holds the system lock."""
+    """Open the lock file for this process. True when it was taken over, and so is held."""
     for attempt in range(_LOCK_RETRIES):
         try:
-            descriptor = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_EXCL | _BINARY, 0o600)
-            try:
-                # Another writer may hold it for a moment, to see whether it is in use.
-                return descriptor, _hold(descriptor, attempts=_LOCK_RETRIES)
-            except BaseException:  # Ctrl-C while it waits.
-                _release(lock, descriptor)
-                raise
+            return os.open(lock, os.O_RDWR | os.O_CREAT | os.O_EXCL | _BINARY, 0o600), False
         except FileExistsError as exc:
             abandoned, owner = _take_over(lock)
             if abandoned is None:
@@ -324,7 +322,9 @@ def _output_locks(targets: list[Path]) -> Iterator[None]:
             ensure_directory(lock.parent)
             descriptor, held = _acquire(lock)
             acquired.append((lock, descriptor))
-            _sign(descriptor, held)
+            # Another writer may hold a new lock for a moment, to see whether it
+            # is in use. The wait comes last, so Ctrl-C in it leaves no lock.
+            _sign(descriptor, held or _hold(descriptor, attempts=_LOCK_RETRIES))
         yield
     finally:
         for lock, descriptor in reversed(acquired):

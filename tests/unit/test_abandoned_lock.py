@@ -223,6 +223,27 @@ def test_a_writer_that_looks_at_a_new_lock_does_not_take_its_mark(
     assert _GUARDED in _lock_while_writing(tmp_path, monkeypatch).splitlines()
 
 
+def test_an_interruption_of_a_takeover_lets_the_next_write_do_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process keeps running when its caller catches Ctrl-C, so it must let go of the lock."""
+
+    def interrupted(_lock: Path, _owner: str) -> None:
+        raise KeyboardInterrupt
+
+    with _writer(tmp_path):
+        pass
+    with monkeypatch.context() as patch:
+        patch.setattr(_atomic, "_report_abandoned", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            _write(tmp_path, "never written")
+
+    _write(tmp_path, "new")
+
+    assert _read(tmp_path) == ["new"] * 3
+    assert list(tmp_path.glob(".*.lock")) == []
+
+
 def test_an_interruption_while_the_mark_is_awaited_leaves_no_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
