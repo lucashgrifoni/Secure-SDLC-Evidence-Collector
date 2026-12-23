@@ -47,8 +47,8 @@ def register(app: typer.Typer) -> None:
         """Partial alias of `evaluate`: no waivers, owner team, risk mode or --fail-on.
 
         It always gates at --fail-on not_ready and does not accept --owner-team,
-        --exceptions-dir, --artifact-root, --risk-mode, --epss-percentile-threshold or
-        --strict-inputs. Use `evaluate` when you need any of them.
+        --exceptions-dir, --artifact-root, --risk-mode, --epss-percentile-threshold,
+        --strict-inputs or --verify-artifacts. Use `evaluate` when you need any of them.
         """
         evaluate(
             evidence_paths=evidence_paths,

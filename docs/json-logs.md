@@ -37,7 +37,8 @@ written as `\uXXXX`, so a JSON parser gives back the text as it was.
 | `absolute_path_recorded` | `run`, `collect`, `evaluate` | The output records full local paths because `--artifact-root` was not given | `count`, `example` |
 | `waiver_warning` | `run`, `evaluate` | A waiver to check. It waived a control of this release and covers every application and release or lasts more than 92 days, or it is in force for this release and names a control the catalog does not have. The verdict does not change. | `exception_id`, `control_id`, `warnings` (one text for each reason) |
 | `artifact_root_mismatch` | `run`, `collect`, `evaluate` | `--artifact-root` does not exist or does not contain an input directory, so absolute paths stay in the output | `artifact_root`, `root_exists`, `outside` |
-| `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output` |
+| `evidence_collected` | `collect` | The evidence file was written | `evidence_count`, `output`, `sha256` (of that file) |
+| `artifacts_checked` | `evaluate` | `--verify-artifacts` was given. Each file that does not match is also a `collection_error`. | `evidence_count`, `mismatch_count` (files), `not_checked` (ids of the records with no file or no SHA-256 to compare) |
 | `no_evidence_source` | `collect` | `collect` was given no input directory, so the evidence file is empty. Exits `0` | `reason` |
 | `run_failed` | `run` | `run` could not produce a bundle, for example no evidence source or no input directory that exists, or `--strict-inputs` found an input that is not evidence for the release. Exits `3`. | `reason` |
 | `collect_failed` | `collect` | `--strict-inputs` found an input that is not evidence for the release, or no input directory was given. Exits `3`. | `reason` |

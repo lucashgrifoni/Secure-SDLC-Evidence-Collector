@@ -8,6 +8,14 @@ end of this page.
 
 ## 4.4.0
 
+### Locks left by a killed process
+
+A write no longer exits `3` because of the lock of a process that was killed on
+the same machine. It takes the lock over and logs a warning that names the
+process and the files it left. A lock left by 4.3.x is still refused, so delete
+that one by hand, once. The refusal of a lock in use shows the `pid`, `host` and
+`started` of its writer.
+
 ### Strict inputs and new warnings
 
 `--strict-inputs` on `run`, `collect` and `evaluate`, and `strict-inputs` in the
@@ -74,6 +82,14 @@ Without the option the command accepts what it accepted before.
 once. They used to read the last one and say nothing about the others, so a
 command that repeated the option gets more evidence now, and its verdict can
 change. Two different records with one evidence id exit `3`.
+
+### `evaluate --verify-artifacts`
+
+The new option compares the artifacts with the hashes in the evidence. It is
+off by default, and without it `evaluate` reads no artifact, as before.
+
+`collect` prints one more line, the SHA-256 of the evidence file, and the
+`evidence_collected` event has it as `sha256`.
 
 ## 4.3.6
 

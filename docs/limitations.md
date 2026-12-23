@@ -731,9 +731,20 @@ one directory do not block each other. The lock is advisory, local to the
 filesystem and unverified on network shares.
 
 A process killed mid-write (`kill -9`, the OOM killer, a CI timeout) leaves its
-lock behind, and every later write of that file exits 3 until it is removed.
-Confirm that no sdlc-evidence process is still running (the lock records `pid`,
-`host` and `started`), then **delete only the lock file** named in the error.
+lock behind. The next writer on the same machine takes it over and logs a
+warning with the `pid`, `host` and `started` of the process that ended. It can
+tell because a running writer also holds a lock of the operating system on the
+file, which the system drops when the process ends.
+
+The write exits 3, as if the other writer were running, when the lock
+
+- was written on another machine, or in a container with another host name;
+- was written by version 4.3.x or older;
+- is on a filesystem without such locks;
+- is empty, because its process was killed in the instant it created the file.
+
+In these cases confirm that no sdlc-evidence process is still running, then
+**delete only the lock file** named in the error.
 Never delete the output files: if one is missing, the `.<name>~o??????` file
 beside it holds the previous output and is restored by renaming it back. See
 [migration and limits](evidence-profile-migration.md#output-locking-and-recovery).
@@ -928,3 +939,25 @@ of memory or CPU. They can slow down or end a run. They do not change a verdict.
 
 Take the files of those three options only from people who can already change the
 pipeline, also when they are JSON, and set a time limit on the job.
+
+## 28 · `evaluate` trusts the records in the evidence file
+
+`evaluate` checks the shape of the evidence file, not who wrote it. Somebody
+who can edit the file between two CI jobs can turn a `failed` record into a
+`passed` one, and the bundle does not show it.
+
+To find an edited file, carry its SHA-256 from one job to the next by another
+way than the file itself, for example a job output, and compare it before
+`evaluate`. `collect` prints the value, and it is `sha256` in the
+`evidence_collected` event.
+
+`evaluate --verify-artifacts` answers a different question: whether the files
+that the evidence was collected from are still the same. An edited record keeps
+the path and the hash of its file, so this option does not find it. `collect`
+gives every record both. The records that `run` makes from `--pull-request` and
+`--workflow-run` have neither, so evidence taken from such a bundle has some
+that are listed and not compared. A file name that is not UTF-8 is recorded with
+U+FFFD in it, so its file is reported as not there.
+
+A job that has the artifacts can use `run`, which reads them itself and needs no
+evidence file.

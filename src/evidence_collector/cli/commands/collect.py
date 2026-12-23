@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Annotated
@@ -123,13 +124,18 @@ def register(app: typer.Typer) -> None:
         }
         text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
         write_atomic(output_path, text, inputs=report.sources)
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         if is_json_logs():
             emit_event(
-                "evidence_collected", evidence_count=len(report.evidence), output=str(output_path)
+                "evidence_collected",
+                evidence_count=len(report.evidence),
+                output=str(output_path),
+                sha256=digest,
             )
         else:
             console.print(
                 f"[output]Collected[/output] {len(report.evidence)} evidence records → {escape(str(output_path))}"
             )
+            console.print(f"SHA-256 of the evidence file: {digest}", soft_wrap=True)
         render_unused_inputs(unused)
         warn_absolute_paths(report.evidence, report.errors, artifact_root)

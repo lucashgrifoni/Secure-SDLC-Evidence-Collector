@@ -267,9 +267,12 @@ it. Two writers of the same file, or of overlapping report sets such as two
 for example `run`, `sarif` and `vex` sharing an output directory, do not block
 each other. Normal completion and rollback remove the writer's own locks.
 
-A killed process may leave locks and scratch files behind. To recover:
+A killed process may leave locks and scratch files behind. The next writer on
+the same machine takes the locks over, and its warning names the scratch files.
+To recover from a lock that is still refused (see
+[limitations §19](limitations.md) for when):
 
-1. Confirm that no sdlc-evidence process is still running. The lock records
+1. Confirm that no sdlc-evidence process is still running. The error shows
    the writer's `pid`, `host` and `started` time.
 2. If an output file is missing and a `.<name>~o??????` file sits beside it,
    that file is the previous output and may be the only copy. Rename it back

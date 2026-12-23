@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 
+from evidence_collector.application.artifact_check import check_artifacts
 from evidence_collector.application.bundle_file import quote_keys, read_json
 from evidence_collector.application.orchestrator import BundleBuildResult, build_bundle
 from evidence_collector.application.strict_inputs import UnusedInputs, made_for_another_commit
@@ -20,6 +21,7 @@ from evidence_collector.cli._exit_codes import (
     validate_fail_on,
 )
 from evidence_collector.cli._render import (
+    render_artifact_check,
     render_summary,
     render_unused_inputs,
     render_waiver_warnings,
@@ -102,6 +104,7 @@ def evaluate(
     risk_mode: str = "off",
     epss_percentile_threshold: float = DEFAULT_EPSS_PERCENTILE_THRESHOLD,
     strict_inputs: bool = False,
+    verify_artifacts: bool = False,
 ) -> None:
     """Reusable core for ``evaluate`` and the legacy ``bundle`` alias.
 
@@ -171,6 +174,10 @@ def evaluate(
         ]
         ignored += waiver_report.ignored
 
+    artifact_errors, not_checked = (
+        check_artifacts(evidence, artifact_root or Path()) if verify_artifacts else ([], [])
+    )
+
     bundle, _ = build_bundle(
         app_,
         release,
@@ -180,6 +187,7 @@ def evaluate(
         risk_mode=RiskMode(risk_mode),
         risk_thresholds=RiskThresholds(epss_percentile_threshold=epss_percentile_threshold),
         collection_errors=[*collection_errors, *waiver_errors],
+        artifact_errors=artifact_errors,
     )
     unused = UnusedInputs(
         errors=bundle.collection_errors,
@@ -204,6 +212,8 @@ def evaluate(
     # `collect` recorded the evidence paths, and warned about them itself.
     warn_absolute_paths([], waiver_errors, artifact_root)
     render_waiver_warnings(result.bundle)
+    if verify_artifacts:
+        render_artifact_check(len(evidence), len(artifact_errors), not_checked)
     raise typer.Exit(code=fail_on_exit_code(bundle.summary.release_status, fail_on))
 
 
@@ -270,7 +280,8 @@ def register(app: typer.Typer) -> None:
                 help=(
                     "Base directory that absolute exception-file paths are rewritten "
                     "against, so collection errors record repo-relative paths instead "
-                    "of local filesystem locations."
+                    "of local filesystem locations. --verify-artifacts looks for the "
+                    "artifacts in it."
                 ),
             ),
         ] = None,
@@ -298,6 +309,18 @@ def register(app: typer.Typer) -> None:
             ),
         ] = DEFAULT_EPSS_PERCENTILE_THRESHOLD,
         strict_inputs: StrictInputs = False,
+        verify_artifacts: Annotated[
+            bool,
+            typer.Option(
+                "--verify-artifacts",
+                help=(
+                    "Compare each artifact with the SHA-256 that the evidence has for it. "
+                    "A missing or changed file is recorded as a collection error and "
+                    "keeps the release from ready. Files are looked for in "
+                    "--artifact-root, or in the current directory."
+                ),
+            ),
+        ] = False,
     ) -> None:
         """Evaluate an existing evidence list and produce the full bundle outputs."""
         evaluate(
@@ -317,4 +340,5 @@ def register(app: typer.Typer) -> None:
             risk_mode=risk_mode,
             epss_percentile_threshold=epss_percentile_threshold,
             strict_inputs=strict_inputs,
+            verify_artifacts=verify_artifacts,
         )
