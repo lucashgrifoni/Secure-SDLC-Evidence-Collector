@@ -39,6 +39,13 @@ New events under `--json-logs`: `evidence_commit_mismatch`,
 `absolute_path_recorded`, `no_evidence_source` and `collect_failed`. The
 `artifact_ignored` event can now come from `evaluate` as well.
 
+### `exceptions validate --catalog`
+
+A new option. With it, a waiver for a control that the catalog does not have is
+invalid, and the command exits `3`. Use it before a commit, where a wrong
+`control_id` is cheap to correct. `--catalog catalog` is the default catalog.
+Without the option the command accepts what it accepted before.
+
 ### More than one `--evidence`
 
 `evaluate` and `bundle` merge the files when `--evidence` is given more than

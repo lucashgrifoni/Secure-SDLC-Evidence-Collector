@@ -15,9 +15,11 @@ from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._text import escape
+from evidence_collector.controls import load_catalog
 from evidence_collector.controls.waivers import (
     LONG_WAIVER_DAYS,
     coverage_warnings,
+    unknown_control,
     waiver_days,
 )
 from evidence_collector.domain.models import EvidenceException
@@ -93,13 +95,24 @@ def register(app: typer.Typer) -> None:
                 metavar="PATHS...", help="One or more exception YAML/JSON files to validate"
             ),
         ],
+        catalog_path: Annotated[
+            # str, not Path: Path drops a leading ./, which the bundled-catalog
+            # fallback needs to tell an explicit local path from a bare name.
+            str | None,
+            typer.Option(
+                "--catalog",
+                help="Control catalog that must have the control of each waiver: a path, or "
+                "the bare name of a bundled catalog (`catalog` is the default one)",
+            ),
+        ] = None,
     ) -> None:
         """Validate one or more exception files against the canonical schema.
 
         Accepts multiple paths so it can be wired as a pre-commit hook. Each
         file is reported on its own line. Exits 3 if any file is missing or
-        invalid, 0 when all are valid. To check a whole directory, use
-        `exceptions list`.
+        invalid, 0 when all are valid. With `--catalog`, a waiver for a
+        control that the catalog does not have is invalid too. To check a
+        whole directory, use `exceptions list`.
 
         \f
         It used to exit 1 here, which the README reserves for the
@@ -112,6 +125,8 @@ def register(app: typer.Typer) -> None:
         if not paths:
             report_error("No exception files given.", event="exception_invalid")
             raise typer.Exit(code=EXIT_INPUT_ERROR)
+        controls = load_catalog(catalog_path) if catalog_path is not None else []
+        catalog_ids = [control.control_id for control in controls]
         invalid = 0
         for path in paths:
             if path.is_dir():
@@ -129,6 +144,15 @@ def register(app: typer.Typer) -> None:
                 report_error(
                     _file_prefix("Invalid", path, exc),
                     exc,
+                    event="exception_invalid",
+                    path=str(path),
+                )
+                continue
+            unknown = unknown_control(exception.control_id, catalog_ids) if catalog_ids else None
+            if unknown:
+                invalid += 1
+                report_error(
+                    f"Invalid exception file {path}: {unknown}",
                     event="exception_invalid",
                     path=str(path),
                 )
