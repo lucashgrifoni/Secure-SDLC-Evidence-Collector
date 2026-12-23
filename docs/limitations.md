@@ -906,3 +906,25 @@ nor the verdict, and it is not a collection error, except for a Trivy report
 with no findings, which gives no evidence. `--strict-inputs` refuses all of
 these with exit `3`. Every other format, and a file that names no commit, is
 taken as evidence for the release you state.
+
+## 27 · Known vulnerabilities in two dependencies
+
+`httpx` and `PyYAML` have published vulnerabilities that let an input use a lot
+of memory or CPU. They can slow down or end a run. They do not change a verdict.
+
+- `httpx`, CVE-2026-142228 and CVE-2026-142229: a server can answer with a
+  compressed body that is very large once decompressed, or with many encodings.
+  The CLI uses `httpx` only for `--pull-request` and `--workflow-run`, against
+  the GitHub API. On 22 December 2026 no published version of `httpx` had the
+  fix.
+- `PyYAML` before 6.0.5, CVE-2026-142207: a base-60 number with many places,
+  such as `1:1:1:1`, takes a time that grows with the square of its length. The
+  CLI reads YAML from `--attestations-dir`, `--exceptions-dir` and `--catalog`,
+  and up to 4.3.5 a file of 0.5 MB took 9 seconds. From 4.3.6 on the CLI refuses
+  such an integer past 1000 places with any PyYAML version, and the Docker image
+  and the GitHub Action have 6.0.5. Upgrading the collector with `pip` keeps an
+  older PyYAML, which a scanner still reports. To replace it, run
+  `pip install --upgrade "pyyaml>=6.0.5"`.
+
+Take the files of those three options only from people who can already change the
+pipeline, also when they are JSON, and set a time limit on the job.

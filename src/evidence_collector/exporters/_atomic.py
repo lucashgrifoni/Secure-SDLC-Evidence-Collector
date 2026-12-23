@@ -48,15 +48,17 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ensure_directory", "write_all_or_nothing", "write_atomic"]
+__all__ = ["ensure_directory", "long_paths_explained", "write_all_or_nothing", "write_atomic"]
 
 
 # Windows reports an exclusive create of a name whose previous owner is still
 # being unlinked (delete-pending) as ERROR_ACCESS_DENIED, i.e. PermissionError,
 # not EEXIST. A test patches this flag; `os.name` itself is not safe to patch.
 _WINDOWS = os.name == "nt"
-# The most characters Windows accepts in a full path when long paths are off.
+# The most characters Windows accepts in a full path when long paths are off. A
+# folder has to leave room for a file name of 12 characters.
 _WINDOWS_PATH_LIMIT = 259
+_WINDOWS_FOLDER_LIMIT = _WINDOWS_PATH_LIMIT - 12
 _LOCK_RETRIES = 5
 _LOCK_RETRY_SECONDS = 0.05
 
@@ -117,7 +119,8 @@ def ensure_directory(directory: Path) -> None:
     the system language, naming only the path it was given.
     """
     try:
-        directory.mkdir(parents=True, exist_ok=True)
+        with long_paths_explained("a folder in it", _WINDOWS_FOLDER_LIMIT):
+            directory.mkdir(parents=True, exist_ok=True)
     except (FileExistsError, NotADirectoryError) as exc:
         blocker = next(
             (part for part in (directory, *directory.parents) if part.is_file()), directory
@@ -160,7 +163,9 @@ def _refuse_inputs(targets: Iterable[Path], inputs: Sequence[Path]) -> None:
 
 
 @contextmanager
-def _long_paths_explained() -> Iterator[None]:
+def long_paths_explained(
+    subject: str = "a file next to it", limit: int = _WINDOWS_PATH_LIMIT
+) -> Iterator[None]:
     """Say that a path is too long where Windows says that it does not exist.
 
     The lock and the temporary file have longer names than the output, so an
@@ -170,13 +175,12 @@ def _long_paths_explained() -> Iterator[None]:
         yield
     except FileNotFoundError as exc:
         length = len(os.path.abspath(str(exc.filename or "")))
-        if not _WINDOWS or length <= _WINDOWS_PATH_LIMIT:
+        if not _WINDOWS or length <= limit:
             raise
         raise OSError(
             errno.ENAMETOOLONG,
-            f"The output path is too long for Windows: a file next to it has {length} "
-            f"characters, and the limit is {_WINDOWS_PATH_LIMIT}. Use a shorter output path or "
-            "turn on long paths in Windows",
+            f"The output path is too long for Windows: {subject} has {length} characters, and "
+            f"the limit is {limit}. Use a shorter output path or turn on long paths in Windows",
             exc.filename,
         ) from exc
 
@@ -304,7 +308,7 @@ def write_atomic(target: Path, content: str, *, inputs: Sequence[Path] = ()) -> 
     `inputs` are the files `content` was made from; `target` may not be one.
     """
     _refuse_inputs([target], inputs)
-    with _long_paths_explained(), _output_locks([target]):
+    with long_paths_explained(), _output_locks([target]):
         return _write_atomic_unlocked(target, content)
 
 
@@ -358,7 +362,7 @@ def write_all_or_nothing(payloads: dict[Path, str], *, inputs: Sequence[Path] = 
     them saying so.
     """
     _refuse_inputs(payloads, inputs)
-    with _long_paths_explained(), _output_locks(list(payloads)):
+    with long_paths_explained(), _output_locks(list(payloads)):
         return _write_set_unlocked(payloads)
 
 

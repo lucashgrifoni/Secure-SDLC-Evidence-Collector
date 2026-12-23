@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.3.5](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.4...v4.3.5) (2026-12-22)
+
+
+### Fixed
+
+* **cli:** explain a long output path when its folder is created ([#37](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/37)) ([ef1feb4](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/ef1feb4565964ceb58dbbb13e50c12daeb3b4ee9))
+* **cli:** load every bundle through one reader ([#19](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/19)) ([ef5d470](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/ef5d470ff91410073d11ee285be62e3d2c1a51ac))
+* **cli:** name the option or the file of a bad input ([#28](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/28)) ([712a38a](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/712a38a7d3b365f1ee174cd3e58bda31020bb43e))
+* **cli:** never replace a file the command read with its output ([#27](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/27)) ([80f785c](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/80f785c8c8529a73a3b04aaf9c6b88412da9c0c5))
+* **cli:** say which control catalog is in use ([#30](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/30)) ([9d4030d](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/9d4030d64113f0758c66c16d57ee44998c9dbd49))
+* **cli:** show text from the inputs as text in the terminal ([#29](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/29)) ([30d6360](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/30d6360f5bfa55cbdd0969334d013f9c5ff54ce6))
+* **collectors:** report lost records and ignore this tool's own Statements ([#22](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/22)) ([35d415f](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/35d415f66aefef6c3950f998d27f7ed99937961e))
+* **controls:** say when a partial control requires no evidence ([#32](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/32)) ([b946cbc](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/b946cbc3231a2530702e6b36ab4785a0a13de754))
+* **enrich:** limit feed size and report cut feeds and unscored CVEs ([#24](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/24)) ([a8fcca7](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/a8fcca719eebb51ab367e22c62f8e6d36a1734d5))
+* **garak:** record the verdict garak reports ([#21](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/21)) ([7a4bf14](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/7a4bf14af86dd21a86775af3a5224a268ac2fed6))
+* **vex:** keep the reason a source gives and report unused statements ([#25](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/25)) ([0b7b29d](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/0b7b29dfa352b4383392410cf5fad7b24e844ff0))
+* **waivers:** say what a waiver covers and name an unknown control ([#26](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/26)) ([7842548](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/7842548fa15154bb9af379c52c27174c6c14eeb5))
+
+
+### Documentation
+
+* **limitations:** list the known vulnerabilities in two dependencies ([#38](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/38)) ([6510900](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/6510900e2e9e832bdb92ad06d5f7d080c66f6b2a))
+
 ## [4.3.4](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.3...v4.3.4) (2026-12-21)
 
 

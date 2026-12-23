@@ -8,6 +8,62 @@ end of this page.
 
 ## 4.4.0
 
+### Strict inputs and new warnings
+
+`--strict-inputs` on `run`, `collect` and `evaluate`, and `strict-inputs` in the
+Action and the reusable workflow, exit `3` and write nothing when an input is
+not evidence for this release. It is off by default, and no exit code or verdict
+changes without it. What changes for everyone:
+
+- A SARIF file, a Trivy JSON report or a SLSA provenance that names another
+  commit than `--commit-sha` is reported. Its evidence gets a longer `summary`
+  and two metadata keys, `declared_commits` and `release_commit_match`, so a
+  bundle that holds one has a new structural digest. Files that name the release
+  commit, or none, keep their exact record. A Trivy report of another commit
+  that has no findings gives no evidence, so it is listed in `collection_errors`.
+- The file that `collect` writes has a new key, `ignored_files`, with the files
+  that matched no parser. `evaluate` lists them too, and accepts files without
+  the key.
+- Files in `--attestations-dir` and `--exceptions-dir` that are not `.yaml`,
+  `.yml` or `.json` are listed among the files that matched no parser, except a
+  README. They were skipped without a word. The console line no longer says
+  `in --artifacts-dir`, and a `.gitkeep`, `.keep` or `.gitignore` is not listed
+  from any directory.
+- `run` and `collect` warn when they record absolute local paths and
+  `--artifact-root` was not given.
+- `collect` with no input directory says that the evidence file is empty. It
+  still exits `0`.
+- The log warns about an attestation or a waiver over 1 MB.
+
+New events under `--json-logs`: `evidence_commit_mismatch`,
+`absolute_path_recorded`, `no_evidence_source` and `collect_failed`. The
+`artifact_ignored` event can now come from `evaluate` as well.
+
+## 4.3.6
+
+### YAML inputs
+
+Attestations, exceptions and control catalogs are now read the same way with
+every PyYAML version that the package accepts.
+
+- With PyYAML 6.0.4 or 6.0.5, a merge list could take the value of the wrong
+  mapping. In `<<: [*strict, *relaxed]`, where `relaxed` merges `strict` too,
+  the values of `relaxed` won. A critical control in a catalog written like that
+  became a medium one, and a missing threat model gave `conditional` instead of
+  `not_ready`. The first mapping of the list wins again, which is the YAML rule.
+  Two `<<` keys in one mapping both count again too: 6.0.5 used only the last.
+  A `pip install` of 4.3.5 or older gets PyYAML 6.0.5 today, so run `evaluate`
+  again if your files use merge lists. The Docker image and the GitHub Action
+  of 4.3.5 have 6.0.3 and are not affected.
+- A base-60 integer such as `1:30:00` is refused when it has more than 1000
+  places. So is any integer of more than 4300 digits, also in hexadecimal, octal
+  or binary. An attestation or exception with one is listed in
+  `collection_errors`, and a catalog with one gives exit code `3`.
+- A number too large to convert no longer ends the run without naming the file.
+  It is reported like the numbers above.
+
+## 4.3.5
+
 ### garak reports
 
 Every report garak writes was recorded as `passed` with high confidence,
@@ -64,37 +120,6 @@ change:
 - The `reason` of a UTF-16 file says how to save it as UTF-8. The wording also
   changes for a number of more than 4300 digits, for JSON nested too deeply, for
   a JUnit report in an XML namespace and for a garak report that is not UTF-8.
-
-### Strict inputs and new warnings
-
-`--strict-inputs` on `run`, `collect` and `evaluate`, and `strict-inputs` in the
-Action and the reusable workflow, exit `3` and write nothing when an input is
-not evidence for this release. It is off by default, and no exit code or verdict
-changes without it. What changes for everyone:
-
-- A SARIF file, a Trivy JSON report or a SLSA provenance that names another
-  commit than `--commit-sha` is reported. Its evidence gets a longer `summary`
-  and two metadata keys, `declared_commits` and `release_commit_match`, so a
-  bundle that holds one has a new structural digest. Files that name the release
-  commit, or none, keep their exact record. A Trivy report of another commit
-  that has no findings gives no evidence, so it is listed in `collection_errors`.
-- The file that `collect` writes has a new key, `ignored_files`, with the files
-  that matched no parser. `evaluate` lists them too, and accepts files without
-  the key.
-- Files in `--attestations-dir` and `--exceptions-dir` that are not `.yaml`,
-  `.yml` or `.json` are listed among the files that matched no parser, except a
-  README. They were skipped without a word. The console line no longer says
-  `in --artifacts-dir`, and a `.gitkeep`, `.keep` or `.gitignore` is not listed
-  from any directory.
-- `run` and `collect` warn when they record absolute local paths and
-  `--artifact-root` was not given.
-- `collect` with no input directory says that the evidence file is empty. It
-  still exits `0`.
-- The log warns about an attestation or a waiver over 1 MB.
-
-New events under `--json-logs`: `evidence_commit_mismatch`,
-`absolute_path_recorded`, `no_evidence_source` and `collect_failed`. The
-`artifact_ignored` event can now come from `evaluate` as well.
 
 ### Commands that read a bundle
 
