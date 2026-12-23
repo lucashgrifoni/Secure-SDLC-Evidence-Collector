@@ -21,6 +21,7 @@ from typer.testing import CliRunner
 from evidence_collector.cli.main import app
 from evidence_collector.domain.models import EvidenceException
 from evidence_collector.parsers import parse_exception
+from tests.conftest import Cli
 
 _APPLICATION = "payments-api"
 _RELEASE = "2026.04.10"
@@ -407,6 +408,60 @@ def test_the_exceptions_commands_report_what_a_waiver_covers(
     (one,) = _events(as_events[0].stdout, "exception_validated")
     (other,) = _events(as_events[1].stdout, "exception_listed")
     assert one["warnings"] == other["warnings"] == warnings
+
+
+def test_validate_can_require_that_the_catalog_has_the_control(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    """Only on request: waivers in one folder can be for several catalogs."""
+    known = _waiver(tmp_path / "known.json", exception_id="EXC-KNOWN")
+    typo = _waiver(tmp_path / "typo.json", exception_id="EXC-TYPO", control_id="SSDF-PW-7")
+    other = _waiver(tmp_path / "other.json", exception_id="EXC-OTHER", control_id="AI-RED-TEAM")
+    command = ["exceptions", "validate", str(typo), str(other), str(known)]
+
+    as_before = runner.invoke(app, command)
+    checked = runner.invoke(app, [*command, "--catalog", "catalog"])
+    events = runner.invoke(app, ["--json-logs", *command, "--catalog", "catalog"]).stdout
+
+    assert as_before.exit_code == 0
+    assert as_before.stdout.count(" valid ") == 3
+    assert checked.exit_code == 3
+    assert "EXC-KNOWN valid" in checked.stdout
+    assert checked.stdout.count(" valid ") == 1
+    reason = "the catalog has no control SSDF-PW-7, did you mean SSDF-PW.7?"
+    assert f"Invalid exception file {typo}: {reason}" in checked.stderr
+    refused = _events(events, "exception_invalid")
+    assert [e["path"] for e in refused] == [str(typo), str(other)]
+    assert reason in refused[0]["reason"]
+    assert [e["path"] for e in _events(events, "exception_validated")] == [str(known)]
+
+
+def test_validate_accepts_a_catalog_file(runner: CliRunner, tmp_path: Path) -> None:
+    catalog = tmp_path / "own.yaml"
+    catalog.write_text(
+        "controls:\n- {control_id: ORG-1, framework: ORG_INTERNAL, name: One, description: One, "
+        "criticality: low, required_evidence_types: [sbom]}\n",
+        encoding="utf-8",
+    )
+    mine = _waiver(tmp_path / "mine.json", control_id="ORG-1")
+    default = _waiver(tmp_path / "default.json")
+
+    results = [
+        runner.invoke(app, ["exceptions", "validate", "--catalog", str(catalog), str(path)])
+        for path in (mine, default)
+    ]
+
+    assert [result.exit_code for result in results] == [0, 3]
+
+
+def test_validate_stops_when_the_catalog_is_not_there(cli: Cli, tmp_path: Path) -> None:
+    waiver = _waiver(tmp_path / "w.json")
+
+    code, out, err = cli("exceptions", "validate", str(waiver), "--catalog", "nope.yaml")
+
+    assert code == 3
+    assert "nope.yaml" in err
+    assert " valid " not in out
 
 
 def _unreadable(monkeypatch: pytest.MonkeyPatch, name: str) -> None:

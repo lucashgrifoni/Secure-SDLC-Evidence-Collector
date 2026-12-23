@@ -16,8 +16,13 @@ def register(app: typer.Typer) -> None:
 
     @app.command("bundle")
     def cmd_bundle(
-        evidence_path: Annotated[
-            Path, typer.Option("--evidence", help="Path to the evidence JSON produced by `collect`")
+        evidence_paths: Annotated[
+            list[Path],
+            typer.Option(
+                "--evidence",
+                help="Evidence file written by collect (can be given multiple times; the "
+                "records are merged)",
+            ),
         ],
         application: Annotated[str, typer.Option(help="Application name")],
         repository: Annotated[str, typer.Option(help="Repository reference, e.g. owner/repo")],
@@ -42,12 +47,11 @@ def register(app: typer.Typer) -> None:
         """Partial alias of `evaluate`: no waivers, owner team, risk mode or --fail-on.
 
         It always gates at --fail-on not_ready and does not accept --owner-team,
-        --exceptions-dir, --artifact-root, --risk-mode, --epss-percentile-threshold
-        or --verify-artifacts.
-        Use `evaluate` when you need any of them.
+        --exceptions-dir, --artifact-root, --risk-mode, --epss-percentile-threshold,
+        --strict-inputs or --verify-artifacts. Use `evaluate` when you need any of them.
         """
         evaluate(
-            evidence_path=evidence_path,
+            evidence_paths=evidence_paths,
             application=application,
             repository=repository,
             release_id=release_id,

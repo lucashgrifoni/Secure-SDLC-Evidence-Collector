@@ -360,19 +360,25 @@ def test_a_read_only_scratch_file_is_deleted_where_windows_refuses_it(
 # ---------------------------------------------------------------------------
 
 
-def _long_folder(tmp_path: Path, length: int) -> Path:
-    """A folder in which `bundle.json` has a full path of `length` characters."""
+def _path_of(tmp_path: Path, length: int) -> Path:
+    """A path of `length` characters in a Windows that has a limit."""
     if os.name != "nt":
         pytest.skip("the limit is of Windows")
-    folder = tmp_path / ("L" * (length - len(str(tmp_path)) - len("//bundle.json")))
-    folder.mkdir()
-    assert len(str(folder / "bundle.json")) == length
     try:
-        (folder / ("x" * 40)).touch()
+        (tmp_path / ("x" * (260 - len(str(tmp_path)) - 1))).touch()
     except OSError:
         pass
     else:
         pytest.skip("long paths are on in this Windows")
+    path = tmp_path / ("L" * (length - len(str(tmp_path)) - 1))
+    assert len(str(path)) == length
+    return path
+
+
+def _long_folder(tmp_path: Path, length: int) -> Path:
+    """A folder in which `bundle.json` has a full path of `length` characters."""
+    folder = _path_of(tmp_path, length - len("/bundle.json"))
+    folder.mkdir()
     return folder
 
 
@@ -407,6 +413,74 @@ def test_an_output_path_past_the_windows_limit_is_explained(
     assert "too long for Windows" in err
     assert "259" in err
     assert _names(folder) == []
+
+
+@pytest.mark.integration
+def test_the_longest_output_folder_windows_creates(cli: Cli, tmp_path: Path) -> None:
+    target = _path_of(tmp_path, 247) / "s.json"
+
+    code, _, err = cli("schema", "--output", target)
+
+    assert code == 0, err
+    assert target.is_file()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("length", [248, 262])
+@pytest.mark.parametrize("command", ["run", "evaluate", "sarif", "schema"])
+def test_an_output_folder_past_the_windows_limit_is_explained(
+    cli: Cli, bundle: Path, tmp_path: Path, command: str, length: int
+) -> None:
+    """Windows creates no folder with more than 247 characters in its full path."""
+    folder = _path_of(tmp_path, length)
+    commands: dict[str, list[str | Path]] = {
+        "run": [*_IDENTITY, "--artifacts-dir", _SAMPLE / "artifacts", "--output-dir", folder],
+        "evaluate": [*_IDENTITY, "--evidence", bundle, "--output-dir", folder / "nested"],
+        "sarif": [bundle, "--output", folder / "gaps.sarif"],
+        "schema": ["--output", folder / "schema.json"],
+    }
+
+    code, _, err = cli(command, *commands[command])
+
+    assert code == 3
+    assert "too long for Windows" in err
+    assert f"has {length} characters, and the limit is 247" in err
+    assert not folder.exists()
+
+
+@pytest.mark.integration
+def test_a_schema_file_past_the_windows_limit_is_explained(cli: Cli, tmp_path: Path) -> None:
+    code, _, err = cli("schema", "--output", _path_of(tmp_path, 260))
+
+    assert code == 3
+    assert "too long for Windows: it has 260 characters, and the limit is 259" in err
+
+
+def test_a_folder_windows_refuses_for_its_length_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_name = str(tmp_path / ("n" * 300))
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory", long_name)
+
+    monkeypatch.setattr(_atomic, "_WINDOWS", True)
+    monkeypatch.setattr(Path, "mkdir", refuse)
+
+    with pytest.raises(OSError, match=rf"has {len(long_name)} characters.*247") as raised:
+        _atomic.ensure_directory(tmp_path / "out")
+
+    assert raised.value.errno == errno.ENAMETOOLONG
+
+
+@pytest.mark.integration
+def test_the_schema_command_names_a_file_in_the_way_of_its_folder(cli: Cli, tmp_path: Path) -> None:
+    (tmp_path / "contracts").write_text("a file", encoding="utf-8")
+
+    code, _, err = cli("schema", "--output", tmp_path / "contracts" / "schema.json")
+
+    assert code == 3
+    assert "contracts is a file, not a folder" in err
 
 
 @pytest.mark.parametrize("failing", ["lock", "scratch"])

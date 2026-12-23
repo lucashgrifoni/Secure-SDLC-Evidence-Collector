@@ -232,3 +232,20 @@ def test_collect_prints_the_digest_of_the_file_it_wrote(
 
     assert first in text
     assert json.loads(events.splitlines()[0])["sha256"] == second
+
+
+def test_strict_inputs_stops_on_an_artifact_that_changed(cli: Cli, release: Path) -> None:
+    name = _records(release)[0]["raw"]["artifact_path"]
+    (release / name).unlink()
+
+    code, _, err = cli(
+        "evaluate",
+        *_IDENTITY,
+        *("--evidence", release / "evidence.json", "--output-dir", release / "out"),
+        *_verify(release),
+        "--strict-inputs",
+    )
+
+    assert code == 3
+    assert "no bundle was written" in err
+    assert not (release / "out").exists()

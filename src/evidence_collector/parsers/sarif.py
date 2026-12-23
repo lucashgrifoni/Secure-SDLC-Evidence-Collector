@@ -81,6 +81,9 @@ class ParsedSarif:
     results_absent: bool = False
     # Results whose ``level`` is a string SARIF does not define (3.27.10).
     invalid_level_count: int = 0
+    # The revisions the run says it scanned (``versionControlProvenance``), one
+    # per repository. As written: they need not be git commits.
+    declared_commits: list[str] = field(default_factory=list)
 
 
 def _normalize_severity(raw_level: str) -> str:
@@ -225,6 +228,12 @@ def _invocation_signals(run: dict[str, Any]) -> tuple[bool, int]:
     return failed, errors
 
 
+def _declared_revisions(run: dict[str, Any]) -> list[str]:
+    details = _dict_list(run.get("versionControlProvenance"))
+    revisions = [entry.get("revisionId") for entry in details]
+    return [revision for revision in revisions if isinstance(revision, str) and revision]
+
+
 def parse_sarifs(path: str | Path) -> list[ParsedSarif]:
     artifact, data = read_json_artifact(path, "application/sarif+json")
 
@@ -293,6 +302,7 @@ def parse_sarifs(path: str | Path) -> list[ParsedSarif]:
                 tool_error_count=tool_error_count,
                 results_absent=not isinstance(results, list),
                 invalid_level_count=invalid_levels,
+                declared_commits=_declared_revisions(run),
             )
         )
 

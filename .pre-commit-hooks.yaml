@@ -10,7 +10,7 @@
 #   repos:
 #     - repo: https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector
 #       # Pin the release you run (hooks ship since v2.2.0).
-#       rev: v4.3.4  # x-release-please-version
+#       rev: v4.3.6  # x-release-please-version
 #       hooks:
 #         - id: sdlc-evidence-validate-exceptions
 #         - id: sdlc-evidence-doctor
@@ -31,7 +31,9 @@
   description: >-
     Validate Secure SDLC exception (waiver) files against the canonical
     schema. Fails the commit if any staged waiver is malformed or missing
-    required fields. Override `files` to match where you keep waivers.
+    required fields. Override `files` to match where you keep waivers. Add
+    `args: [--catalog, catalog]` to also refuse a control id that the
+    default catalog does not have, or name the catalog you use.
   entry: sdlc-evidence exceptions validate
   language: python
   files: (^|/)exceptions/.*\.(ya?ml|json)$

@@ -11,6 +11,7 @@ import typer
 from evidence_collector.application.artifact_check import check_artifacts
 from evidence_collector.application.bundle_file import quote_keys, read_json
 from evidence_collector.application.orchestrator import BundleBuildResult, build_bundle
+from evidence_collector.application.strict_inputs import UnusedInputs, made_for_another_commit
 from evidence_collector.cli._builders import CommitShaOption, build_application, build_release
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli._exit_codes import (
@@ -21,12 +22,14 @@ from evidence_collector.cli._exit_codes import (
 )
 from evidence_collector.cli._render import (
     render_artifact_check,
-    render_collection_errors,
     render_summary,
+    render_unused_inputs,
     render_waiver_warnings,
+    warn_absolute_paths,
     warn_outside_artifact_root,
 )
 from evidence_collector.cli._state import EVIDENCE_ADAPTER
+from evidence_collector.cli._strict import StrictInputs, stop_on_unused_inputs
 from evidence_collector.collectors.local import LocalArtifactCollector, deduplicate_evidence
 from evidence_collector.domain.models import CollectionError, NormalizedEvidence
 from evidence_collector.exporters import ensure_directory, export_report_set
@@ -39,12 +42,14 @@ from evidence_collector.scoring import (
 logger = logging.getLogger(__name__)
 
 
-def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[CollectionError]]:
-    """Return the evidence `collect` wrote to ``path`` and the inputs it could not read.
+def _read_evidence_file(
+    path: Path,
+) -> tuple[list[NormalizedEvidence], list[CollectionError], list[Path]]:
+    """Return what `collect` wrote to ``path``: evidence, collection errors, ignored files.
 
-    `collect` writes an object with both. A bare list is what earlier versions
-    wrote and is still accepted, but it can say nothing about failed inputs, so
-    a bundle built from one must not claim there were none.
+    `collect` writes an object with the three. A bare list is what earlier
+    versions wrote and is still accepted, but it can say nothing about failed
+    inputs, so a bundle built from one must not claim there were none.
     """
     if path.is_dir():
         raise IsADirectoryError(
@@ -52,7 +57,7 @@ def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[Coll
         )
     data = read_json(path)
     if not isinstance(data, dict):
-        return EVIDENCE_ADAPTER.validate_python(data), []
+        return EVIDENCE_ADAPTER.validate_python(data), [], []
     # Defaulting a missing key to an empty list turned `{}` or a typo into a
     # release verdict built from no evidence at all.
     if "evidence" not in data:
@@ -60,10 +65,11 @@ def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[Coll
             "the object has no `evidence` key; `collect --output` writes one, "
             "and a bare JSON list is also accepted"
         )
-    unknown = data.keys() - {"evidence", "collection_errors"}
+    unknown = data.keys() - {"evidence", "collection_errors", "ignored_files"}
     if unknown:
         logger.warning(
-            "%s: ignored the top-level key(s) %s. Only `evidence` and `collection_errors` are read.",
+            "%s: ignored the top-level key(s) %s. Only `evidence`, `collection_errors` and "
+            "`ignored_files` are read.",
             path,
             quote_keys(unknown),
         )
@@ -71,12 +77,18 @@ def _read_evidence_file(path: Path) -> tuple[list[NormalizedEvidence], list[Coll
         raw_errors = list(data.get("collection_errors", []))
     except TypeError:
         raise ValueError("`collection_errors` must be a list") from None
-    evidence = EVIDENCE_ADAPTER.validate_python(data["evidence"])
-    return evidence, [CollectionError.model_validate(entry) for entry in raw_errors]
+    ignored = data.get("ignored_files", [])
+    if not isinstance(ignored, list) or not all(isinstance(file, str) for file in ignored):
+        raise ValueError("`ignored_files` must be a list of paths")
+    return (
+        EVIDENCE_ADAPTER.validate_python(data["evidence"]),
+        [CollectionError.model_validate(entry) for entry in raw_errors],
+        [Path(file) for file in ignored],
+    )
 
 
 def evaluate(
-    evidence_path: Path,
+    evidence_paths: list[Path],
     application: str,
     repository: str,
     release_id: str,
@@ -91,6 +103,7 @@ def evaluate(
     artifact_root: Path | None = None,
     risk_mode: str = "off",
     epss_percentile_threshold: float = DEFAULT_EPSS_PERCENTILE_THRESHOLD,
+    strict_inputs: bool = False,
     verify_artifacts: bool = False,
 ) -> None:
     """Reusable core for ``evaluate`` and the legacy ``bundle`` alias.
@@ -115,27 +128,34 @@ def evaluate(
         raise typer.BadParameter(
             f"--risk-mode must be 'off' or 'epss-weighted'; got '{risk_mode}'."
         )
-    try:
-        evidence, collection_errors = _read_evidence_file(evidence_path)
-        # The same artifact can reach the file twice, for example when the
-        # output of two CI jobs is merged. `run` keeps one record; so does this.
-        evidence, collisions = deduplicate_evidence(evidence)
-        if collisions:
-            raise ValueError("; ".join(collision.reason for collision in collisions))
-    except UNREADABLE_INPUT as exc:
-        report_error(
-            f"Invalid evidence file {evidence_path}",
-            exc,
-            event="evaluate_failed",
-            evidence=str(evidence_path),
-            error_type=type(exc).__name__,
-        )
-        raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+    evidence: list[NormalizedEvidence] = []
+    collection_errors: list[CollectionError] = []
+    ignored: list[Path] = []
+    for evidence_path in evidence_paths:
+        try:
+            records, errors, skipped = _read_evidence_file(evidence_path)
+            # The same artifact can come twice, in one file or from two CI
+            # jobs. `run` keeps one record; so does this.
+            evidence, collisions = deduplicate_evidence([*evidence, *records])
+            if collisions:
+                raise ValueError("; ".join(collision.reason for collision in collisions))
+        except UNREADABLE_INPUT as exc:
+            report_error(
+                f"Invalid evidence file {evidence_path}",
+                exc,
+                event="evaluate_failed",
+                evidence=str(evidence_path),
+                error_type=type(exc).__name__,
+            )
+            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
+        collection_errors += [error for error in errors if error not in collection_errors]
+        ignored += [file for file in skipped if file not in ignored]
 
     app_ = build_application(application, repository, environment, owner_team)
     release = build_release(release_id, commit_sha, branch)
 
     exceptions = []
+    waiver_errors: list[CollectionError] = []
     waiver_files: list[Path] = []
     if exceptions_dir:
         # Reuse the collector rather than parsing waiver files here: it already
@@ -148,10 +168,11 @@ def evaluate(
         ).collect()
         exceptions = waiver_report.exceptions
         waiver_files = waiver_report.sources
-        for waiver_error in waiver_report.errors:
-            collection_errors.append(
-                CollectionError.clipped(waiver_error.path.as_posix(), waiver_error.reason)
-            )
+        waiver_errors = [
+            CollectionError.clipped(error.path.as_posix(), error.reason)
+            for error in waiver_report.errors
+        ]
+        ignored += waiver_report.ignored
 
     artifact_errors, not_checked = (
         check_artifacts(evidence, artifact_root or Path()) if verify_artifacts else ([], [])
@@ -165,9 +186,16 @@ def evaluate(
         exceptions=exceptions,
         risk_mode=RiskMode(risk_mode),
         risk_thresholds=RiskThresholds(epss_percentile_threshold=epss_percentile_threshold),
-        collection_errors=collection_errors,
+        collection_errors=[*collection_errors, *waiver_errors],
         artifact_errors=artifact_errors,
     )
+    unused = UnusedInputs(
+        errors=bundle.collection_errors,
+        ignored=ignored,
+        other_commit=made_for_another_commit(bundle.evidence),
+    )
+    if strict_inputs and unused:
+        stop_on_unused_inputs(unused, event="evaluate_failed", output="bundle")
 
     ensure_directory(output_dir)
     reports = export_report_set(bundle, output_dir, inputs=waiver_files)
@@ -177,9 +205,12 @@ def evaluate(
         json_path=reports.json_path,
         markdown_path=reports.markdown_path,
         html_path=reports.html_path,
+        unused_inputs=unused,
     )
     render_summary(result)
-    render_collection_errors(result)
+    render_unused_inputs(unused)
+    # `collect` recorded the evidence paths, and warned about them itself.
+    warn_absolute_paths([], waiver_errors, artifact_root)
     render_waiver_warnings(result.bundle)
     if verify_artifacts:
         render_artifact_check(len(evidence), len(artifact_errors), not_checked)
@@ -191,8 +222,13 @@ def register(app: typer.Typer) -> None:
 
     @app.command("evaluate")
     def cmd_evaluate(
-        evidence_path: Annotated[
-            Path, typer.Option("--evidence", help="Path to the evidence file written by collect")
+        evidence_paths: Annotated[
+            list[Path],
+            typer.Option(
+                "--evidence",
+                help="Evidence file written by collect (can be given multiple times; the "
+                "records are merged)",
+            ),
         ],
         application: Annotated[str, typer.Option(help="Application name")],
         repository: Annotated[str, typer.Option(help="Repository reference")],
@@ -272,6 +308,7 @@ def register(app: typer.Typer) -> None:
                 max=1.0,
             ),
         ] = DEFAULT_EPSS_PERCENTILE_THRESHOLD,
+        strict_inputs: StrictInputs = False,
         verify_artifacts: Annotated[
             bool,
             typer.Option(
@@ -287,7 +324,7 @@ def register(app: typer.Typer) -> None:
     ) -> None:
         """Evaluate an existing evidence list and produce the full bundle outputs."""
         evaluate(
-            evidence_path=evidence_path,
+            evidence_paths=evidence_paths,
             application=application,
             repository=repository,
             release_id=release_id,
@@ -302,5 +339,6 @@ def register(app: typer.Typer) -> None:
             artifact_root=artifact_root,
             risk_mode=risk_mode,
             epss_percentile_threshold=epss_percentile_threshold,
+            strict_inputs=strict_inputs,
             verify_artifacts=verify_artifacts,
         )

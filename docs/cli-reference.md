@@ -8,7 +8,7 @@ For a guided first run, start with [Getting started](getting-started.md).
 ```
 sdlc-evidence run                    # full pipeline: collect + evaluate + export
 sdlc-evidence collect                # walk directories, write evidence and collection errors as JSON
-sdlc-evidence evaluate               # evaluate an existing evidence list, export bundle
+sdlc-evidence evaluate               # evaluate the evidence files that collect wrote, export bundle
 sdlc-evidence bundle                 # partial alias of evaluate (no waivers, risk mode or --fail-on)
 sdlc-evidence controls               # print the active control catalog
 sdlc-evidence compare BEFORE AFTER   # diff two bundles (coverage, status, per-control)
@@ -23,7 +23,7 @@ sdlc-evidence vex BUNDLE_PATH        # emit an OpenVEX document from a bundle
 sdlc-evidence statement BUNDLE_PATH  # wrap a bundle as an in-toto Statement v1
 sdlc-evidence guac BUNDLE_PATH [-o PATH]   # emit a GUAC-collector container from a bundle
 sdlc-evidence sarif BUNDLE_PATH [-o PATH]  # write unmet controls as SARIF 2.1.0 for code scanning
-sdlc-evidence exceptions validate PATHS... # validate one or more waiver files
+sdlc-evidence exceptions validate PATHS... [--catalog FILE]  # validate waiver files; with --catalog, also their control ids
 sdlc-evidence exceptions list DIRECTORY    # list every valid waiver in a directory
 sdlc-evidence --version
 ```
@@ -76,7 +76,8 @@ evidence does not claim an environment nobody asserted.
   other than the default.
 - `--artifact-root PATH` — base directory that absolute artifact paths
   are rewritten against, so the bundle records repo-relative paths
-  instead of leaking local filesystem locations. Recommended in CI.
+  instead of leaking local filesystem locations. Recommended in CI. Without
+  it, an absolute input directory is recorded in full and the command warns.
 - `--exceptions-dir PATH` — folder with YAML/JSON waiver files
   (repeatable). The output ends with the waivers to check: one that waived a
   control although it has no `scope` or lasts more than 92 days, and one that
@@ -84,6 +85,11 @@ evidence does not claim an environment nobody asserted.
 - `--fail-on ready|conditional|not_ready` — severity at which the exit
   status turns non-zero. Default `not_ready`; `ready` is accepted and behaves
   like `conditional`. See [Exit codes](#exit-codes).
+- `--strict-inputs` — exit `3` and write nothing when an input is not evidence
+  for this release: a file no parser recognises, a file or directory that
+  cannot be read, or a file made for another commit. On `run`, `collect` and
+  `evaluate`. `evaluate` also stops on what `collect` wrote down about its own
+  inputs, so in the split flow the flag on `evaluate` covers both.
 
 ### GitHub integration (opt-in)
 
@@ -141,10 +147,24 @@ default:
 
 `bundle` is a partial alias of `evaluate`: it always runs with `--fail-on
 not_ready` and does not accept `--owner-team`, `--exceptions-dir`,
-`--artifact-root`, `--risk-mode`, `--epss-percentile-threshold` or
-`--verify-artifacts`, so waivers and the risk-weighted verdict cannot be
-applied through it. Passing any of those options exits `3`. Use `evaluate`
-when you need any of them.
+`--artifact-root`, `--risk-mode`, `--epss-percentile-threshold`,
+`--strict-inputs` or `--verify-artifacts`, so waivers and the risk-weighted
+verdict cannot be applied through it. Passing any of those options exits `3`.
+Use `evaluate` when you need any of them.
+
+`--evidence` of `evaluate` and `bundle` can be given multiple times, with the
+file that `collect` wrote in each CI job:
+
+```bash
+sdlc-evidence evaluate --evidence scans.json --evidence attestations.json \
+  --application payments-api --repository acme/payments-api \
+  --release-id 1.0.0 --commit-sha "$(git rev-parse HEAD)" --output-dir output
+```
+
+The bundle has the records in the order of the files, so keep that order to get
+the same digest. A record that is in two files is kept once, and so is a
+collection error. Two different records with one evidence id exit `3`, because
+the bundle could not say which one it means.
 
 Every other command reports a verdict but never encodes it in the exit status —
 `compare`, `controls`, `plugins`, `schema`, `oscal` and `doctor` exit `0` on
@@ -198,7 +218,8 @@ Action passes a configured `exceptions-dir` through even when it is missing,
 and the reusable workflow and the
 [GitLab CI/CD Catalog component](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/blob/main/examples/gitlab-component/README.md) always
 pass `--artifacts-dir`; all three expect a bundle back. To stop a pipeline
-on a missing directory, fail the step when `collection_errors` is not empty.
+on a missing directory, pass `--strict-inputs`: the command then exits `3` and
+writes no bundle.
 
 The exception is `run` with nothing readable at all: when no input directory
 is passed, or none of the directories passed exists, and no `--pull-request`
@@ -207,7 +228,9 @@ exits `3` and writes no bundle. The wrappers hit this case too. The GitHub
 Action skips an `artifacts-dir` or `attestations-dir` that does not exist, so
 when both are missing and no pull request or workflow run is set, the step
 exits `3` with no bundle and empty outputs, unless the configured
-`exceptions-dir` exists.
+`exceptions-dir` exists. `collect` is more lenient in the same cases: it warns,
+writes an evidence file with no evidence and exits `0`. With `--strict-inputs`
+it exits `3` too, and writes nothing.
 
 > Before `3.0.0` this was inconsistent: `vex`, `guac`, `statement`, `enrich`
 > and `oscal` returned `2` for a malformed input — the same code as a
@@ -272,9 +295,9 @@ evidence has for it, and a file that is missing or changed has the same effect:
 a collection error, and `conditional` instead of `ready`. Paths start at
 `--artifact-root`, or at the current directory; one that leaves it, such as
 `../report.json`, is reported too, and never opened. Links are followed, as
-`collect` follows them. Pass the option with `--fail-on conditional` to stop the
-job. It does not find a record that was edited in the evidence file; for that,
-compare the SHA-256 that `collect` prints ([limitations §27](limitations.md)).
+`collect` follows them. Pass the option with `--fail-on conditional` or
+`--strict-inputs` to stop the job. It does not find a record that was edited in the evidence file; for that,
+compare the SHA-256 that `collect` prints ([limitations §28](limitations.md)).
 
 Release status is **derived from the criticality of gaps**, never from the
 numeric score, so a cosmetic "high score" cannot override a missing
