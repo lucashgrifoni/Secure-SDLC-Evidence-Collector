@@ -19,6 +19,7 @@ sdlc-evidence schema [--output PATH] # emit JSON Schema for EvidenceBundle
 sdlc-evidence doctor [--json]        # run local environment health checks
 sdlc-evidence verify BUNDLE_PATH     # recompute (and optionally verify) a bundle's structural SHA-256
 sdlc-evidence verify BUNDLE_PATH --reports  # also check the report.md and summary.html next to it
+sdlc-evidence verify BUNDLE_PATH --consistency  # also check that the verdict follows from the evaluations
 sdlc-evidence enrich BUNDLE_PATH     # attach EPSS + CISA KEV intelligence; re-applies a recorded --risk-mode
 sdlc-evidence vex BUNDLE_PATH        # emit an OpenVEX document from a bundle
 sdlc-evidence statement BUNDLE_PATH  # wrap a bundle as an in-toto Statement v1
@@ -191,7 +192,7 @@ them, on every command, with a single-line explanation (`sdlc-evidence
 |---|---|---|
 | `0` | `ready`, or a command that does not gate | everywhere |
 | `1` | `conditional`; for `doctor`, a failed required check (see above) | `run`, `evaluate`, `bundle` (subject to `--fail-on`), `doctor` |
-| `2` | `not_ready`; for `verify`, a digest or a report that does not match | `run`, `evaluate`, `bundle`, `verify --expected`, `verify --reports` |
+| `2` | `not_ready`; for `verify`, a digest or a report that does not match, or a bundle that contradicts itself | `run`, `evaluate`, `bundle`, and `verify` with `--expected`, `--reports` or `--consistency` |
 | `3` | the command could not run: bad input, unreadable file, failed validation | every command |
 
 A wrapper can therefore branch on the code alone. Outside `doctor`, `1` means
@@ -308,6 +309,14 @@ names no version, as the ones before 4.4.0 do. What it proves is that the report
 belong to that bundle. For the bundle itself, compare its digest with one you
 got some other way (`--expected`), or check its signature. When you hand the
 reports to people who do not have the collector, sign the three files together.
+
+`verify --consistency` evaluates each control again with the evidence and waivers
+in the bundle, and derives the gaps, the counts, the confidence score and the
+verdict from that. It names each part that differs and exits `2`. A bundle whose
+verdict was edited to `ready` on its own is found this way, with no digest to
+compare. One where every part was edited to agree is not: that takes `--expected`
+or a signature. The control catalog is not read, so the coverage score and the
+types of evidence that each control asks for are taken as the bundle has them.
 
 Release status is **derived from the criticality of gaps**, never from the
 numeric score, so a cosmetic "high score" cannot override a missing

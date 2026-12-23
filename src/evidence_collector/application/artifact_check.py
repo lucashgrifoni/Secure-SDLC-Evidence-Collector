@@ -11,6 +11,18 @@ from evidence_collector.domain.models import CollectionError, NormalizedEvidence
 
 _SHA256 = "sha256:"
 
+# How each reason starts. A bundle has these errors in one list with the ones of
+# the collectors, and only these lower the verdict.
+_OUTSIDE = "the path is outside the directory"
+_ABSENT = "the file the evidence was collected from is not there"
+_UNREADABLE = "the file could not be read to compare it with the evidence"
+_CHANGED = "the file is not the one the evidence was collected from: its SHA-256 differs"
+
+
+def is_artifact_error(error: CollectionError) -> bool:
+    """Whether ``check_artifacts`` wrote ``error``, which keeps a release from ``ready``."""
+    return error.reason.startswith((_OUTSIDE, _ABSENT, _UNREADABLE, _CHANGED))
+
 
 def check_artifacts(
     evidence: Iterable[NormalizedEvidence], root: Path
@@ -48,16 +60,16 @@ def _difference(recorded_path: str, digests: set[str], root: str) -> str | None:
     path = Path(os.path.abspath(os.path.join(root, recorded_path)))
     if not path.is_relative_to(root):
         return (
-            "the path is outside the directory of the artifacts (--artifact-root), so the "
+            f"{_OUTSIDE} of the artifacts (--artifact-root), so the "
             "file was not compared with the evidence"
         )
     try:
         if not path.is_file():
-            return "the file the evidence was collected from is not there"
+            return _ABSENT
         with path.open("rb") as handle:
             actual = _SHA256 + hashlib.file_digest(handle, "sha256").hexdigest()
     except OSError as exc:
-        return f"the file could not be read to compare it with the evidence: {exc.strerror}"
+        return f"{_UNREADABLE}: {exc.strerror}"
     if digests != {actual}:
-        return "the file is not the one the evidence was collected from: its SHA-256 differs"
+        return _CHANGED
     return None

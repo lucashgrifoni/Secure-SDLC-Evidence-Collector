@@ -98,7 +98,7 @@ def _default_bundle_id(application: Application, release: ReleaseContext, now: d
     return f"bundle-{today}-{application_slug}-{release_slug}-{uuid.uuid4().hex[:8]}"
 
 
-def _release_anchor_drift(
+def release_anchor_drift(
     release: ReleaseContext, evidence: list[NormalizedEvidence]
 ) -> list[CollectionError]:
     """Report evidence anchored to a release other than the one being asserted.
@@ -182,7 +182,7 @@ def rederive_risk_verdict(bundle: EvidenceBundle) -> EvidenceBundle:
         update={"release_status": assessment.base_release_status, "risk_assessment": None}
     )
     summary = apply_risk_mode(base, bundle.evidence, mode=mode, thresholds=thresholds)
-    if _release_anchor_drift(bundle.release, bundle.evidence):
+    if release_anchor_drift(bundle.release, bundle.evidence):
         summary = _at_most_conditional(summary)
     return bundle.model_copy(update={"summary": summary})
 
@@ -225,7 +225,7 @@ def build_bundle(
     summary = apply_risk_mode(summary, evidence, mode=risk_mode, thresholds=risk_thresholds)
 
     errors = [*(collection_errors or []), *(artifact_errors or [])]
-    drift = _release_anchor_drift(release, evidence)
+    drift = release_anchor_drift(release, evidence)
     if drift:
         errors.extend(drift)
         summary = _at_most_conditional(summary)

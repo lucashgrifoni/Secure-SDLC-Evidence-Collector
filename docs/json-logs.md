@@ -81,8 +81,8 @@ is `null` without `--epss-feed`.
 
 | Event | Emitted by | When | Payload keys |
 |---|---|---|---|
-| `verify_computed` | `verify` | Digest computed, no `--expected` | `bundle`, `sha256`; `reports` with `--reports` |
-| `verify_result` | `verify --expected` | Digest compared with the pin. Exits `2` when `match` is false. | `bundle`, `sha256`, `expected`, `match`; `reports` with `--reports` |
+| `verify_computed` | `verify` | Digest computed, no `--expected` | `bundle`, `sha256`; `reports` with `--reports`; `inconsistencies` with `--consistency` |
+| `verify_result` | `verify --expected` | Digest compared with the pin. Exits `2` when `match` is false. | `bundle`, `sha256`, `expected`, `match`; `reports` with `--reports`; `inconsistencies` with `--consistency` |
 | `verify_failed` | `verify` | Load failure, `--expected` is not a 64-character SHA-256, or `--reports` found no report. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
 | `bundles_compared` | `compare` | Comparison done. Never fails the build. | `before_bundle_id`, `after_bundle_id`, `before_release_status`, `after_release_status`, `coverage_delta`, `confidence_delta`, `controls`, `catalog`, `epss` |
 | `compare_failed` | `compare` | Load failure of either bundle; `bundle` says which. Exits `3`. | `bundle`, `error_type`, `reason` |
@@ -94,7 +94,8 @@ is `null` without `--epss-feed`.
 Each item of `reports` has `file`, `state` (`match`, `mismatch` or
 `not_compared`) and `version`, the collector version that the report names or
 `null`. A `mismatch` exits `2` and a `not_compared` exits `3`, also when `match`
-is true.
+is true. `inconsistencies` is a list of sentences, empty when the parts of the
+bundle agree; any item exits `2`.
 
 ## Exceptions (waivers)
 
