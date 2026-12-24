@@ -13,23 +13,36 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
+from unicodedata import category
 
 import typer
 
 from evidence_collector.cli._bundle_io import load_bundle_or_exit
-from evidence_collector.cli._errors import report_error
+from evidence_collector.cli._errors import error_console, report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._text import escape
 from evidence_collector.exporters._atomic import write_atomic
 from evidence_collector.exporters.vex import (
+    OPENVEX_AUTHOR,
     MergeConflictPolicy,
     VexMergeConflictError,
     build_openvex,
     merge_consumed_vex,
 )
 from evidence_collector.parsers.vex import VexStatement, parse_vex
+
+_NO_AUTHOR = (
+    "The author of this document is the collector, and OpenVEX requires an individual "
+    "or an organization. Name yours with --author."
+)
+# The limit of an application or an approver in the domain model.
+_AUTHOR_LIMIT = 200
+# Control, format, private use and surrogate characters, line and paragraph separators.
+_NOT_TEXT = frozenset({"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
+# The two format characters that Persian words and joined emoji need.
+_JOINERS = "\u200c\u200d"
 
 
 def _first(limit: int, items: Sequence[str]) -> str:
@@ -39,6 +52,29 @@ def _first(limit: int, items: Sequence[str]) -> str:
 
 def _products(statement: VexStatement) -> str:
     return _first(3, statement.products) or "no product"
+
+
+def _checked_author(value: str) -> str:
+    """The author in ``value``, or a usage error.
+
+    Only the white space around it is dropped. A name that was cut or cleaned is
+    another name, and this one says who answers for the document.
+    """
+    author = value.strip()
+    if len(author) > _AUTHOR_LIMIT:
+        raise typer.BadParameter(
+            f"--author must have at most {_AUTHOR_LIMIT} characters; got {len(author)}."
+        )
+    for char in author:
+        if category(char) in _NOT_TEXT and char not in _JOINERS:
+            raise typer.BadParameter(
+                f"--author must be plain text on one line; it has U+{ord(char):04X}."
+            )
+    if not any(map(str.isalnum, author)):
+        raise typer.BadParameter(
+            f"--author must name an individual or an organization; got '{author}'."
+        )
+    return author
 
 
 def register(app: typer.Typer) -> None:
@@ -68,6 +104,17 @@ def register(app: typer.Typer) -> None:
                 help="Where to write the OpenVEX JSON document.",
             ),
         ] = Path("openvex.json"),
+        author: Annotated[
+            str,
+            typer.Option(
+                "--author",
+                help=(
+                    "Who answers for this document: a name, an email address or a URI. "
+                    "OpenVEX requires an individual or an organization, and the default, "
+                    "the collector, is neither."
+                ),
+            ),
+        ] = OPENVEX_AUTHOR,
         consume: Annotated[
             list[Path] | None,
             typer.Option(
@@ -106,9 +153,10 @@ def register(app: typer.Typer) -> None:
             raise typer.BadParameter(
                 f"--policy must be one of first-wins, last-wins, fail; got '{policy}'."
             )
+        author = _checked_author(author)
         bundle = load_bundle_or_exit(bundle_path, event="vex_failed")
 
-        document = build_openvex(bundle)
+        document = build_openvex(bundle, author=author)
 
         consumed_count = 0
         skipped: list[VexStatement] = []
@@ -160,6 +208,7 @@ def register(app: typer.Typer) -> None:
         write_atomic(output, text, inputs=[bundle_path])
 
         statements = document.get("statements", [])
+        no_author = author == OPENVEX_AUTHOR
         if is_json_logs():
             emit_event(
                 "vex_emitted",
@@ -171,6 +220,7 @@ def register(app: typer.Typer) -> None:
                 skipped=len(skipped),
                 rejected=len(rejected),
                 policy=policy,
+                **({"warnings": [_NO_AUTHOR]} if no_author else {}),
             )
         else:
             merged = (
@@ -183,3 +233,5 @@ def register(app: typer.Typer) -> None:
                 + (f" (merged {merged} consumed, policy={policy})" if consumed_count else "")
                 + f" → {escape(str(output))}"
             )
+            if no_author:
+                error_console.print(f"[status.warn]{_NO_AUTHOR}[/status.warn]", soft_wrap=True)

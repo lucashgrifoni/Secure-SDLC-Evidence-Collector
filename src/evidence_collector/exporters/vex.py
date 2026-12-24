@@ -21,9 +21,9 @@ implied by an :class:`EvidenceBundle`:
 
 The document is reproducible: the clock defaults to the bundle's
 ``generated_at`` (for both ``timestamp`` and waiver validity), and ``@id``
-is derived from the bundle identity plus a digest of the statements, so
-two runs on one bundle are byte-identical and different content never
-shares an id.
+is derived from the bundle identity, a digest of the statements and the
+author, when one is named, so two runs on one bundle are byte-identical and
+different statements or authors never share an id.
 
 The OpenVEX spec uses ``purl``-shaped product identifiers. The bundle
 does not always have a purl, so we synthesize a stable
@@ -130,15 +130,26 @@ _CYCLONEDX_JUSTIFICATION_TO_OPENVEX: dict[str, str] = {
 }
 
 
-def _vex_id(bundle: EvidenceBundle, statements: list[dict[str, Any]], timestamp: str) -> str:
+def _vex_id(
+    bundle: EvidenceBundle,
+    statements: list[dict[str, Any]],
+    timestamp: str,
+    *,
+    author: str,
+    tooling: str,
+) -> str:
     """Deterministic OpenVEX document id derived from bundle inputs and content.
 
     Using ``uuid5`` over a stable concatenation of bundle fields gives one
     bundle one id, however often it is exported, which matters for downstream
     verifiers that hash the VEX document. The statements' digest and the
     document ``timestamp`` are part of the payload so two documents with
-    different content for the same release never share an id (the ``version``
+    different statements for the same release never share an id (the ``version``
     stays 1). Two runs on the same inputs have two timestamps, and so two ids.
+
+    A document with a named author also has the author and ``tooling`` in its id.
+    Without one the id is the one that earlier versions gave, so two versions of
+    the collector give one id to documents that differ in ``tooling``.
     """
     statements_digest = hashlib.sha256(
         json.dumps(statements, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -153,7 +164,10 @@ def _vex_id(bundle: EvidenceBundle, statements: list[dict[str, Any]], timestamp:
             timestamp,
         ]
     )
-    return f"https://openvex.dev/docs/{uuid5(NAMESPACE_URL, payload)}"
+    document_id = uuid5(NAMESPACE_URL, payload)
+    if author != OPENVEX_AUTHOR:
+        document_id = uuid5(document_id, f"{author}\n{tooling}")
+    return f"https://openvex.dev/docs/{document_id}"
 
 
 def _product_id(bundle: EvidenceBundle) -> str:
@@ -319,7 +333,9 @@ def _statement_from_inline_analysis(
     return statement
 
 
-def build_openvex(bundle: EvidenceBundle, *, now: datetime | None = None) -> dict[str, Any]:
+def build_openvex(
+    bundle: EvidenceBundle, *, now: datetime | None = None, author: str = OPENVEX_AUTHOR
+) -> dict[str, Any]:
     """Return an OpenVEX 0.2.0 document derived from ``bundle``.
 
     The document is a plain ``dict`` so the CLI layer can serialise
@@ -393,13 +409,14 @@ def build_openvex(bundle: EvidenceBundle, *, now: datetime | None = None) -> dic
                 }
             )
 
+    tooling = f"{OPENVEX_AUTHOR} {__version__}, from the bundle sha256:{bundle_sha256(bundle)}"
     return {
         "@context": OPENVEX_CONTEXT,
-        "@id": _vex_id(bundle, statements, fixed_now.isoformat()),
-        "author": OPENVEX_AUTHOR,
+        "@id": _vex_id(bundle, statements, fixed_now.isoformat(), author=author, tooling=tooling),
+        "author": author,
         "timestamp": fixed_now.isoformat(),
         "version": 1,
-        "tooling": f"{OPENVEX_AUTHOR} {__version__}, from the bundle sha256:{bundle_sha256(bundle)}",
+        "tooling": tooling,
         "statements": statements,
     }
 
@@ -577,6 +594,10 @@ def merge_consumed_vex(
     bundle_document["statements"] = [by_cve[k] for k in sorted(by_cve.keys())]
     # The content changed, so the content-derived id must follow it.
     bundle_document["@id"] = _vex_id(
-        bundle, bundle_document["statements"], bundle_document["timestamp"]
+        bundle,
+        bundle_document["statements"],
+        bundle_document["timestamp"],
+        author=bundle_document["author"],
+        tooling=bundle_document["tooling"],
     )
     return bundle_document

@@ -114,6 +114,15 @@ off by default, and without it `evaluate` reads no artifact, as before.
 `collect` prints one more line, the SHA-256 of the evidence file, and the
 `evidence_collected` event has it as `sha256`.
 
+### `vex --author`
+
+The new option names the individual or organization that answers for an OpenVEX
+document, which the specification requires. The `@id` of a document with an author
+is another one for each author and each version of the collector. Without the option
+the author is still `secure-sdlc-evidence-collector` and the `@id` does not change.
+The command now says on stderr that the author is the collector, and still exits
+`0`. In the JSON logs the text is in `warnings`.
+
 ## 4.3.6
 
 ### YAML inputs

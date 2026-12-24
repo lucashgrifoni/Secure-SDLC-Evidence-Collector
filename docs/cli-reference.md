@@ -31,6 +31,21 @@ sdlc-evidence exceptions list DIRECTORY    # list every valid waiver in a direct
 sdlc-evidence --version
 ```
 
+OpenVEX requires an individual or an organization as the author of a document.
+Name yours in `vex`:
+
+```bash
+sdlc-evidence vex output/bundle.json --author "Acme PSIRT <psirt@acme.example>"
+```
+
+The author is a name, an email address or a URI, on one line and with at most 200
+characters. A value with no letter or digit is refused with exit `3`, and so is one
+with a control or format character, such as a byte order mark. The author answers for every statement in the
+document, those from `--consume` too. Without the option the author is the
+collector, and the command says so on stderr and exits `0`. The collector does not
+check who the author is and does not sign the document. Sign the file with the
+identity that the author names.
+
 To merge a supplier's VEX into `vex` output, pass the file and the identifier of
 your release; a consumed statement that names no product of this release is
 skipped with a warning (see [limitations §16](limitations.md)):

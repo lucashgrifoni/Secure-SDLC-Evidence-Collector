@@ -657,7 +657,8 @@ not care which you choose.
   needs an `action_statement`: it comes from OpenVEX, from CycloneDX's
   `recommendation`, `workaround` or `response`, or from the first CSAF
   remediation of the product.
-- `status_notes` has the name of the consumed file, without its folder.
+- `status_notes` has the name of the consumed file, without its folder. The
+  author of that file is not read, and the merged document does not name them.
 - Conflict policy (`first-wins`, `last-wins`, `fail`) decides what
   happens when sources disagree. The bundle is one of the sources, and
   `under_investigation`, its statement for most CVEs, counts: `first-wins`
@@ -690,9 +691,12 @@ not care which you choose.
   used for both `timestamp` and waiver validity, so a waiver that expired
   after the bundle was generated still counts, matching the verdict the
   bundle recorded. `@id` is a UUIDv5 over the application, repository,
-  release, commit and a SHA-256 of the statements, so two runs on one
+  release, commit, timestamp and a SHA-256 of the statements, so two runs on one
   bundle are byte-identical and different statements (including after
-  `--consume` merges) never share an id; `version` stays `1`.
+  `--consume` merges) never share an id; `version` stays `1`. With `--author`
+  the id also covers the author and `tooling`. Without it the id is the one that
+  earlier versions gave, so two versions of the collector give one id to
+  documents that differ in `tooling`.
 
 ## 17 · Watch daemon deferred, not scheduled
 
