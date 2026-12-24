@@ -83,8 +83,26 @@ def is_spdx3(data: dict[str, Any]) -> bool:
     return False
 
 
+def _is_cyclonedx(data: dict[str, Any]) -> bool:
+    """True for a CycloneDX document, and not for another file that has ``components``.
+
+    OpenAPI and the exports of SonarQube and Nexus IQ have that key too. The format
+    requires ``bomFormat``. Without it, ``specVersion`` has to say what the list is.
+    """
+    if data.get("bomFormat") == "CycloneDX":
+        return True
+    return "specVersion" in data and isinstance(data.get("components"), list)
+
+
+def looks_like_sbom(data: Any) -> bool:
+    """True for a CycloneDX or SPDX document, given its parsed JSON."""
+    return isinstance(data, dict) and (
+        _is_cyclonedx(data) or "spdxVersion" in data or is_spdx3(data)
+    )
+
+
 def _detect_format(data: dict[str, Any], path: Path) -> SbomFormat:
-    if data.get("bomFormat") == "CycloneDX" or "components" in data:
+    if _is_cyclonedx(data):
         return "cyclonedx"
     if "spdxVersion" in data or "SPDXID" in data or is_spdx3(data):
         return "spdx"

@@ -23,6 +23,23 @@ def _write(tmp_path: Path, payload: dict[str, Any]) -> Path:
     return target
 
 
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"results": []},
+        {"results": [], "experimental_config": {"licenses": {"summary": False}}},
+        {"results": [{"source": {"path": "go.mod", "type": "lockfile"}, "packages": []}]},
+        {"results": [{"packages": None}]},
+    ],
+    ids=["v1.3", "v1.5 and later", "source without findings", "packages is null"],
+)
+def test_a_clean_report_of_osv_scanner_is_read(tmp_path: Path, report: dict[str, Any]) -> None:
+    parsed = parse_osv(_write(tmp_path, report))
+
+    assert parsed.tool_name == "osv-scanner"
+    assert parsed.total_findings == 0
+
+
 def test_parse_osv_severity_buckets_info_and_medium(tmp_path: Path) -> None:
     # 0.0 -> info (the lowest bucket), 5.5 -> medium (the 4.0..7.0 band).
     path = _write(
