@@ -162,6 +162,39 @@ def test_a_foreign_statement_next_to_an_own_one_is_still_collected(
     assert "Skipped 1 Statement(s) in" in caplog.text
 
 
+def _signed_whole(content: dict[str, Any]) -> dict[str, Any]:
+    """What `cosign attest --predicate` and actions/attest make of a file with ``content``."""
+    return {
+        "_type": "https://in-toto.io/Statement/v1",
+        "predicateType": "https://example.com/release/v1",
+        "subject": [{"name": "app", "digest": {"sha256": "ab" * 32}}],
+        "predicate": content,
+    }
+
+
+@pytest.mark.parametrize("name", ENVELOPES)
+@pytest.mark.parametrize("given", [dict, _dsse, _sigstore, _signed_whole])
+@pytest.mark.parametrize("predicate_type", ["evidence-bundle", "svr"])
+def test_an_exported_file_that_was_signed_as_a_whole_is_ignored(
+    tmp_path: Path,
+    bundle: Path,
+    predicate_type: str,
+    given: Callable[[dict[str, Any]], dict[str, Any]],
+    name: str,
+) -> None:
+    signed = _signed_whole(given(_export(bundle, tmp_path, predicate_type)))
+    report = _collect(_artifacts(tmp_path, name, json.dumps(ENVELOPES[name](signed))))
+    assert (report.evidence, report.errors, len(report.ignored)) == ([], [], 1)
+
+
+def test_a_foreign_statement_that_was_signed_as_a_whole_is_still_collected(
+    tmp_path: Path, bundle: Path
+) -> None:
+    _, foreign = _own_and_foreign(bundle, tmp_path)
+    report = _collect(_artifacts(tmp_path, "whole.json", json.dumps(_signed_whole(foreign))))
+    assert len(report.evidence) == 1
+
+
 @pytest.mark.parametrize("entry", [_github_entry, _npm_entry])
 def test_an_own_statement_does_not_count_in_a_registry_document(
     tmp_path: Path,
@@ -202,15 +235,15 @@ def _control_statuses(artifacts: Path, output: Path) -> dict[str, str]:
     }
 
 
-def test_an_own_verdict_does_not_satisfy_a_control_on_the_next_run(tmp_path: Path) -> None:
+@pytest.mark.parametrize("signed", [dict, _signed_whole])
+def test_an_own_verdict_does_not_satisfy_a_control_on_the_next_run(
+    tmp_path: Path, signed: Callable[[dict[str, Any]], dict[str, Any]]
+) -> None:
     artifacts = tmp_path / "artifacts"
     shutil.copytree(SAMPLE / "artifacts", artifacts)
     first = _control_statuses(artifacts, tmp_path / "first")
     assert first["SSDF-PW.6"] == "missing"
-    _cli(
-        "statement",
-        tmp_path / "first" / "bundle.json",
-        *("--output", artifacts / "svr.json"),
-        *("--predicate-type", "svr"),
-    )
+    verdict = signed(_export(tmp_path / "first" / "bundle.json", tmp_path, "svr"))
+    answer = {"attestations": [_github_entry(verdict)]}
+    (artifacts / "svr.json").write_text(json.dumps(answer), encoding="utf-8")
     assert _control_statuses(artifacts, tmp_path / "second") == first
