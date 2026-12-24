@@ -337,6 +337,18 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   listed among the ignored artifacts; in a `.jsonl` or an
   `attestations` list the other entries are collected and the skip is logged as
   a warning.
+- The VSA that `statement --predicate-type vsa` writes is about the artifact
+  digest that the operator gave to `run --artifact-digest`. The collector does not
+  hash the artifact. It does not compare the digest with the subject of a
+  provenance, an SBOM or another attestation in the bundle either, so a `PASSED`
+  document can name an artifact that none of the evidence is about.
+- The `verifier.id` of that VSA names this tool and not who ran it. Accept it only
+  together with one signer that you expect.
+- A `PASSED` VSA can have no control in `verifiedLevels`, because a release where
+  every control was waived is `ready` too. The waived ones are named only in the
+  annotation of the subject.
+- `enrich` can change the verdict of a bundle, and `timeVerified` in a VSA made
+  after it is still the time of the evaluation.
 - **`spdx3/v0.1` is a known gap.** Its predicate is an SPDX 3 document
   that should route to the SBOM parser, but `parse_sbom` reads from a
   path rather than an in-memory document. Until that is reshaped, an
@@ -495,8 +507,8 @@ not care which you choose.
   finding also lists its `exception_id` values and links to an OSCAL risk
   with status `deviation-approved` that carries the justification,
   approver, reference and earliest expiry. Before this, both mapped to
-  `satisfied`. The in-toto SVR statement likewise leaves both out of the
-  properties it asserts.
+  `satisfied`. The in-toto SVR and VSA statements likewise leave both out
+  of the properties they assert.
 
 ## 12 · When results need human interpretation
 

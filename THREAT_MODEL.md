@@ -79,7 +79,7 @@ itself.
 | **YAML alias expansion / billion laughs** | Every YAML read (attestations, waivers, `--catalog`) goes through `safe_load_yaml`, which refuses a document whose aliases would grow it by more than `MAX_YAML_ALIAS_EXPANSION` (1,000,000 nodes plus scalar characters) and any recursive alias, as a parse error. The on-disk cap alone cannot see this: a 421-byte file expanded to a 34.6 MB bundle. |
 | **Path traversal via `../` in attestation paths** | Paths in attestations are stored verbatim in metadata but never resolved or read by the collector.                        |
 | **Symbolic link target outside artifacts dir** | Directory links (symlinks and Windows junctions) below a walked directory are never followed; each is recorded as a collection error instead of being skipped silently. A directory passed on the command line may itself be a link. File links are followed and ingested: `ensure_file()` neither resolves the path nor checks containment (residual risk below). |
-| **The tool's own verdict supplied as evidence** | A Statement that carries this tool's bundle or its SVR verdict is recognised by content in every envelope and never becomes evidence, and neither does its gap SARIF. Otherwise a `not_ready` release could satisfy controls of the next one. |
+| **The tool's own verdict supplied as evidence** | A Statement that carries this tool's bundle or its verdict, as an SVR or a VSA, is recognised by content in every envelope and never becomes evidence, and neither does its gap SARIF. Otherwise a `not_ready` release could satisfy controls of the next one. |
 | **A scan of another commit supplied as evidence** | SARIF, Trivy JSON and SLSA provenance can name the commit they describe. A mismatch with `--commit-sha` is recorded in the evidence, or in `collection_errors` when the file gives none, and reported. `--strict-inputs` refuses the file. Other formats name no commit and are taken as the operator states them. |
 | **An input that is silently not evidence** | Every file no parser recognises and every input that cannot be read is listed on the console and in the NDJSON log; read failures are also in the bundle. `--strict-inputs` exits 3 without a bundle instead. |
 | **Pydantic validation bypass via `extra` fields** | Every domain model sets `extra="forbid"`; unknown keys are a hard error.                                                  |
@@ -178,7 +178,7 @@ Residual risk: an operator who runs the FastAPI surface bound to `0.0.0.0` on a 
    bundle could re-present it as if it were freshly produced. A relying
    party that needs freshness must read the date from the signed
    statement (`generated_at` in the default predicate, `timeCreated` in
-   the SVR one). The date in `bundle.json` is outside the structural
+   the SVR one, `timeVerified` in the VSA). The date in `bundle.json` is outside the structural
    digest, so a match with `verify --expected` does not cover it. We do
    not enforce freshness inside the collector.
 4. **Catalog substitution attack.** An attacker with write access to

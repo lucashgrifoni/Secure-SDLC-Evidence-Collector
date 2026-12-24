@@ -1,6 +1,6 @@
 # ADR 0007 — in-toto Statement predicate type variants
 
-- Status: accepted; `witness` and `slsa-provenance` deprecated, see the last amendment
+- Status: accepted; `witness` and `slsa-provenance` deprecated, see the amendment about them
 - Date: 2026-05-19
 - Deciders: Lucas Henrique Grifoni
 - Supersedes: none
@@ -187,3 +187,39 @@ provenance, use the one that your build platform signs.
 The removal of the two values is not decided. It would be a breaking change,
 so it needs the issue and the comment period that `GOVERNANCE.md` asks for,
 and an ADR that supersedes this part of the decision.
+
+## Amendment 2026-12-24: the `vsa` variant
+
+`vsa` is the second variant whose predicate is not the bundle, and the first
+whose subject is not the bundle either. It writes a SLSA Verification Summary
+Attestation, `https://slsa.dev/verification_summary/v1`, from 4.4.0 on. What
+differs from `svr`:
+
+- **The subject is the artifact.** A VSA is found by the digest of a file, and
+  the structural digest of the bundle is the digest of no file. The value is
+  `release.artifact_digest`, which the operator gives to `run`. The collector
+  does not hash the artifact and does not compare the digest with the subjects of
+  the attestations in the bundle. The digest of the bundle and the ids of the
+  waived controls are in an annotation of the subject.
+- **`verifier.id` has a path and no version.** Verifiers compare the id as text,
+  so a version in it would break every policy at each release. The path,
+  `/release-verdict`, is what lets 4.3.5 and 4.3.6 recognise a wrapped VSA as
+  their own output. The bare URL of the project would not. The id names the tool.
+  Who ran it is known only from the signature.
+- **`conditional` is `FAILED`.** The type has two results, and `PASSED` for a
+  release with gaps would say more than the verdict does. The command warns,
+  because the default gate lets that release through.
+- **Waived controls are visible.** A release where every gap is waived is `ready`,
+  so it is `PASSED`. `verifiedLevels` leaves the waived controls out, the
+  annotation names them, and the command warns.
+- **`policy.uri` is the RFC 6920 name of the catalog.** SLSA requires the field,
+  and a custom catalog has no address. An address for the bundled ones would name
+  a web page, and `policy.digest` would not match what it returns.
+- **Fields that are left out.** `inputAttestations`, because the collector does
+  not verify the attestations it reads; `dependencyLevels` and `slsaVersion`,
+  because it states no SLSA level; and `verifier.version`, which SLSA has and the
+  in-toto definition of the type does not, so a strict decoder refuses it.
+
+`svr` does not change. Its follow-up about `policies` is possible since schema
+2.1.0, which records the digest of the catalog, and is still not done, because it
+changes the bytes of an output that exists.

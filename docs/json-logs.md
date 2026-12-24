@@ -56,8 +56,8 @@ example `FileNotFoundError` or `JSONDecodeError`.
 |---|---|---|---|
 | `vex_emitted` | `vex` | The OpenVEX document was written | `bundle`, `output`, `statements`, `consumed`, `applied`, `skipped`, `rejected`, `policy`; `warnings` when the author is the collector |
 | `vex_failed` | `vex` | Exits `3`. Load failure, or a `--consume` source disagrees with the bundle under `--policy fail` (no file is written). | `bundle`, `reason`; `error_type` for a load failure; `policy` for a merge conflict |
-| `statement_emitted` | `statement` | The in-toto Statement was written | `bundle`, `statement`, `envelope`, `predicate_type`, `predicate_type_name`; `warnings` when `--predicate-type` is `witness` or `slsa-provenance`, which are deprecated |
-| `statement_failed` | `statement` | Unknown `--predicate-type`, or load failure. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
+| `statement_emitted` | `statement` | The in-toto Statement was written | `bundle`, `statement`, `envelope`, `predicate_type`, `predicate_type_name`; `verification_result` (`PASSED` or `FAILED`) for `vsa`; `warnings` for the deprecated types `witness` and `slsa-provenance`, and for a VSA of a `conditional` release or one with waived controls |
+| `statement_failed` | `statement` | Unknown `--predicate-type`, `--resource-uri` with a type other than `vsa`, a VSA that cannot be written, or load failure. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
 | `sarif_emitted` | `sarif` | The SARIF file was written | `bundle`, `output`, `results` |
 | `sarif_failed` | `sarif` | Load failure. Exits `3`. | `bundle`, `error_type`, `reason` |
 | `guac_emitted` | `guac` | The GUAC collector container was written | `bundle`, `output`, `documents` |

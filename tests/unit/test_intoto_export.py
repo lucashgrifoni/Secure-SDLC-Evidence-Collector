@@ -282,4 +282,5 @@ def test_predicate_type_names_covers_every_registered_variant() -> None:
         "witness",
         "slsa-provenance",
         "svr",
+        "vsa",
     }
