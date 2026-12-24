@@ -588,6 +588,18 @@ def test_default_clock_drives_waiver_validity() -> None:
     assert _status_of(build_openvex(bundle), "CVE-2024-3333") == STATUS_NOT_AFFECTED
 
 
+def test_the_id_of_a_document_without_an_author_stays_as_published() -> None:
+    """A guard: 4.x cannot give another id to a document that was already published."""
+    bundle = _bundle([_evidence(["CVE-2024-4444"])])
+    document = build_openvex(bundle, now=_NOW)
+    assert document["@id"] == "https://openvex.dev/docs/7471b75a-c4b3-5bdd-a18a-efbf2a44f2db"
+
+    product = document["statements"][0]["products"][0]["@id"]
+    fixed = VexStatement(cve_id="CVE-2024-4444", status="fixed", products=(product,))
+    merged = merge_consumed_vex(document, bundle, [fixed])
+    assert merged["@id"] == "https://openvex.dev/docs/5a310e46-fdb5-5d10-bd10-b752ae4718c1"
+
+
 def test_different_statements_produce_different_ids() -> None:
     base = _bundle([_evidence(["CVE-2024-4444"])])
     other = _bundle([_evidence(["CVE-2024-5555"])])
