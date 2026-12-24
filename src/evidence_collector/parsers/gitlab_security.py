@@ -11,6 +11,9 @@ the same::
     container_scanning  -> sca_scan
     dast                -> dast_scan
 
+A ``sast`` report whose scanner reads infrastructure code (KICS, Checkov) becomes
+``iac_scan`` in the normalizer, which knows the names of those scanners.
+
 Container scanning maps to ``sca_scan`` because that is what the collector
 already does with the same findings from Trivy (``os-pkgs`` results): they
 are vulnerable packages, and the collector has no separate container type.

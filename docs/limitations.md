@@ -53,8 +53,9 @@ and emits **one evidence record per run**.
   Downstream consumers can filter or weight evidence by classification
   confidence, and a `fallback_sast` reason is a reliable signal that
   the underlying tool was unknown to the heuristic.
-- IaC scanners (Checkov, KICS, tfsec, Terrascan) are classified as
-  `iac_scan`. tfsec is matched by the driver name it writes, `defsec`.
+- IaC scanners (Checkov, KICS, tfsec, Terrascan, Snyk IaC, TFLint, Kubescape,
+  KubeLinter and Hadolint) are classified as `iac_scan`. tfsec is matched by the
+  driver name it writes, `defsec`.
   Until 4.2.0 Checkov was matched as a SAST tool, so a
   Terraform-only scan met SSDF-PW.7 at high classification confidence.
   Trivy's SARIF still cannot be split by finding class from its driver
@@ -274,6 +275,12 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   `dependency_scanning` and `container_scanning` become `sca_scan`, and
   `dast` becomes `dast_scan`. Container scanning shares `sca_scan` with
   Trivy's `os-pkgs` results; there is no container evidence type.
+- The schema has no type for infrastructure as code. The IaC scanning template of
+  GitLab runs KICS and writes a `sast` report, and `checkov -o gitlab_sast` writes
+  one too. A `sast` report from a scanner in the IaC list of §2 becomes `iac_scan`.
+- Checkov writes the severity `Unknown` there when it has none for a check, and an
+  `Unknown` finding does not fail the scan. Its SARIF gives the same check the level
+  `error`, which does.
 - One report is one evidence. An empty `vulnerabilities` array is a passed
   scan: unlike a Trivy result class, `scan.type` states which scan ran.
 - `scan.status: failure` makes the evidence `invalid`. In a secrets scan any

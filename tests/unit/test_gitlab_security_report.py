@@ -142,12 +142,44 @@ def test_clean_sast_report_is_a_passed_scan_with_zero_findings() -> None:
     assert evidence.findings_count == {}
 
 
+def test_the_sast_report_of_checkov_is_an_iac_scan() -> None:
+    evidence = _evidence(REAL.parent / "checkov" / "gl-sast-report.json")
+
+    assert evidence.evidence_type is EvidenceType.IAC_SCAN
+    assert evidence.source.kind == "iac"
+    assert evidence.subject_type is SubjectType.COMMIT
+    assert evidence.metadata["gitlab_scan_type"] == "sast"
+    assert evidence.findings_count == {"unknown": 11}
+
+
+@pytest.mark.parametrize("name", ["gl-sast-report.json", "gl-sast-report-clean.json"])
+def test_the_iac_scan_of_gitlab_is_no_sast_scan(tmp_path: Path, name: str) -> None:
+    # The IaC template of GitLab runs KICS and writes a report of type `sast`. Derived
+    # from the real capture: only the scanner id is changed.
+    report = _load(name)
+    report["scan"]["scanner"]["id"] = "kics"
+    evidence = _evidence(_write(tmp_path, report, name))
+
+    assert evidence.evidence_type is EvidenceType.IAC_SCAN
+    assert evidence.status is _evidence(REAL / name).status
+
+
+def test_only_a_sast_report_can_be_an_iac_scan(tmp_path: Path) -> None:
+    # Derived from the real capture: only the scanner id is changed.
+    report = _load("gl-secret-detection-report.json")
+    report["scan"]["scanner"]["id"] = "kics"
+    path = _write(tmp_path, report, "gl-secret-detection-report.json")
+
+    assert _evidence(path).evidence_type is EvidenceType.SECRETS_SCAN
+
+
 def test_secret_detection_report_fails_the_secrets_scan() -> None:
     evidence = _evidence(REAL / "gl-secret-detection-report.json")
     assert evidence.evidence_type is EvidenceType.SECRETS_SCAN
     assert evidence.status is EvidenceStatus.FAILED
     assert evidence.findings_count == {"critical": 1}
     assert evidence.producer == "gitleaks"
+    assert evidence.subject_type is SubjectType.COMMIT
 
 
 def test_any_secret_fails_the_scan_whatever_its_severity(tmp_path: Path) -> None:

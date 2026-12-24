@@ -49,6 +49,7 @@ How it stays current:
 | Bandit → `sast_scan` | driver name contains "bandit" | same | label=`sast_scan` | matches |
 | pip-audit → `sca_scan` | driver name contains "pip-audit" | same | label=`sca_scan` | matches |
 | Grype → `sca_scan` | driver name contains "grype" | same | label=`sca_scan` | matches |
+| Checkov, KICS and other IaC scanners → `iac_scan` | driver name, or the scanner id of a GitLab report of type `sast`, is in `_IAC_TOOLS` | same, and `normalize_gitlab_security_report` | label=`iac_scan` | matches |
 | Unknown driver | default branch | same | label=`sast_scan` with `classification.confidence=low`, `classification.reason=fallback_sast` | matches |
 
 ## 2b · Promises added after 2.0
