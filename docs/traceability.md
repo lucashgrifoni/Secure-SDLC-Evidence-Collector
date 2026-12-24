@@ -58,7 +58,7 @@ How it stays current:
 |---|---|---|
 | Native Trivy JSON yields separate dependency, secret and IaC evidence | `parsers/trivy_json.py` | `tests/unit/test_trivy_json.py::test_one_report_yields_three_groups` |
 | Package-registry attestations (PyPI PEP 740) record the publisher and predicates | `parsers/registry_attestation.py` | `tests/unit/test_registry_attestation.py::test_pypi_provenance_records_publisher_and_predicates` |
-| What this tool writes is not evidence for a later run | `parsers/_intoto.py::is_own_output`, `normalizers/engine.py` | `tests/unit/test_own_outputs.py::test_an_exported_statement_is_ignored`, `::test_an_own_verdict_does_not_satisfy_a_control_on_the_next_run` |
+| What this tool writes is not evidence for a later run | `parsers/_intoto.py::is_own_output`, `parsers/intoto_vsa.py`, `normalizers/engine.py` | `tests/unit/test_own_outputs.py::test_an_exported_statement_is_ignored`, `::test_an_own_verdict_does_not_satisfy_a_control_on_the_next_run`, `::test_a_vsa_of_a_ready_release_does_not_satisfy_a_control_of_another` |
 | The recorded SHA-256 is of the bytes that were parsed | `parsers/_common.py::read_artifact` | `tests/unit/test_single_read.py::test_a_parser_opens_its_file_once`, `::test_a_file_rewritten_after_it_was_read_keeps_the_hash_of_what_was_read` |
 | A record that cannot be read is named in `collection_errors` | `parsers/_common.py::split_json_lines`, `parsers/_intoto.py` | `tests/unit/test_lost_records.py::test_a_cut_line_between_two_attestations_is_reported` |
 | `--strict-inputs` exits 3 and writes nothing when an input is not evidence for the release | `application/strict_inputs.py` | `tests/unit/test_strict_inputs.py::test_run_stops_and_writes_nothing`, `::test_collect_stops_and_writes_nothing`, `::test_evaluate_stops_on_what_collect_could_not_read`, `::test_evaluate_stops_on_what_collect_ignored` |
@@ -66,7 +66,8 @@ How it stays current:
 | `vex --consume` applies a statement only to a product of this release | `parsers/vex.py`, `exporters/vex.py` | `tests/unit/test_vex_consumer.py::test_a_statement_about_another_product_does_not_silence_the_release_cve`, `::test_a_statement_naming_a_declared_release_product_applies` |
 | `enrich` reads the KEV ransomware flag | `intelligence/` | `tests/unit/test_intelligence.py::test_load_kev_feed_parses_ransomware_flag` |
 | `oscal --kind assessment-results` follows OSCAL 1.1.2 | `exporters/oscal.py` | `tests/unit/test_oscal_assessment_results.py::test_assessment_results_shape_matches_oscal_1_1_2` |
-| `statement` writes an in-toto Statement v1 whose subject digest is the structural SHA-256 | `exporters/intoto.py` | `tests/unit/test_intoto_export.py::test_build_statement_shape_matches_in_toto_v1`, `::test_subject_digest_matches_structural_sha256` |
+| `statement` writes an in-toto Statement v1 whose subject digest is the structural SHA-256, except for `vsa` | `exporters/intoto.py` | `tests/unit/test_intoto_export.py::test_build_statement_shape_matches_in_toto_v1`, `::test_subject_digest_matches_structural_sha256` |
+| `statement --predicate-type vsa` is `PASSED` only for a `ready` release, and names the waived controls | `exporters/intoto.py`, `cli/commands/statement.py` | `tests/integration/test_statement_vsa_cli.py::test_any_other_release_is_failed`, `::test_a_passed_document_says_which_controls_were_waived` |
 | `sarif` writes one result per unmet control | `exporters/sarif_gaps.py` | `tests/unit/test_sarif_gap_export.py::test_each_unmet_control_is_one_result` |
 | `guac` emits one document per evidence record | `exporters/guac.py` | `tests/unit/test_profiles_and_guac.py::test_guac_adapter_emits_one_document_per_evidence` |
 

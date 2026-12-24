@@ -346,9 +346,11 @@ or a signature. The control catalog is not read, so the coverage score and the
 types of evidence that each control asks for are taken as the bundle has them.
 
 `statement --predicate-type` takes `evidence-bundle`, the default, for the whole
-bundle, or `svr` for the verdict. `witness` and `slsa-provenance` are deprecated
-and give a warning, because the bundle is neither a Witness attestation nor SLSA
-provenance ([ADR-0007](adr/0007-intoto-predicate-type-variants.md)).
+bundle, `svr` for the verdict, or `vsa` for the verdict about the artifact of the
+release ([SLSA verification summary](#slsa-verification-summary)). `witness` and
+`slsa-provenance` are deprecated and give a warning, because the bundle is neither
+a Witness attestation nor SLSA provenance
+([ADR-0007](adr/0007-intoto-predicate-type-variants.md)).
 
 Release status is **derived from the criticality of gaps**, never from the
 numeric score, so a cosmetic "high score" cannot override a missing
@@ -405,3 +407,73 @@ output carries the same facts under `catalog` and `controls.catalog_drift`. If
 either bundle records no catalog (bundles made before catalog provenance was
 recorded), `catalog.changed` is `null` and the table warns that control changes
 cannot be attributed.
+
+## SLSA verification summary
+
+`statement --predicate-type vsa` writes the verdict as a
+[SLSA Verification Summary Attestation](https://slsa.dev/spec/v1.2/verification_summary)
+(VSA). Its subject is the artifact of the release. The other types are about the
+bundle.
+
+```bash
+sdlc-evidence run ... --artifact-digest "sha256:$(sha256sum dist/app.whl | cut -d' ' -f1)"
+sdlc-evidence statement output/bundle.json --predicate-type vsa \
+  --resource-uri pkg:pypi/your-package@1.2.3 -o vsa.intoto.json
+cosign attest-blob --statement vsa.intoto.json --bundle vsa.sigstore.json
+```
+
+The last line is for cosign 3. Version 2.6 also needs `--new-bundle-format`, and
+older ones have no `--statement`.
+
+Only `run` has `--artifact-digest`. The GitHub Action, the reusable workflow and
+the GitLab component have no input for it. The digest is what you type: the
+collector does not hash the artifact, and it does not compare the digest with
+the provenance, the SBOM or any attestation in the bundle.
+
+`--resource-uri` is the address that consumers fetch the artifact from. They
+compare it as text, so give it exactly as they use it. It is written to the
+document as you give it. User information right after the `//` is refused. A
+credential anywhere else in the URI is not noticed, for example in a presigned URL
+or in the `download_url` of a purl.
+
+A VSA can only say `PASSED` or `FAILED`. Only a `ready` release is `PASSED`, so a
+`conditional` one is `FAILED`, with a warning. The exit code is `0` in both cases.
+
+For a `PASSED` document, `verifiedLevels` has one entry for each control that was
+met and `SDLC_EVIDENCE_RELEASE_READY`. A control that is not there was waived. Its id
+is in the annotation `sdlcEvidenceBundle` of the subject, as `waivedControls`, next to
+the digest that `verify` prints for the bundle, and `statement` warns about it. A
+control in neither list means that the bundle contradicts itself, and
+`verify --consistency` shows where. `actions/attest` takes only the predicate
+([attesting the evidence](github_action.md#attesting-the-evidence)) and writes a
+subject of its own, so what it signs does not have the annotation.
+
+Before you rely on a VSA from this tool, check:
+
+1. the signature, from the one signer you expect, together with the `verifier.id`
+   `https://github.com/lucashgrifoni/secure-sdlc-evidence-collector/release-verdict`.
+   That id names the tool. Anyone can run it, so the id alone proves nothing;
+2. the SHA-256 of the file you have, against the subject;
+3. `resourceUri`, against the address you fetched the file from;
+4. that `verificationResult` is `PASSED`, and that `verifiedLevels` has
+   `SDLC_EVIDENCE_RELEASE_READY` and `SDLC_EVIDENCE_<control id>_PASSED` for each
+   control you require. The first one alone can mean that every control was waived;
+5. `policy.digest`, against the SHA-256 of the control catalog you expect. A weak
+   custom catalog gives `PASSED` too;
+6. `timeVerified`, for the age of the verdict.
+
+`slsa-verifier verify-vsa` does 1 to 4 for a DSSE envelope signed with a key, the
+last part with `--verified-level`. It compares the digest that you pass, so hash the
+file yourself. It does not read a Sigstore bundle: sign with `--key` and give it the
+envelope inside, from `jq .dsseEnvelope vsa.sigstore.json`. `cosign verify-blob-attestation` checks only
+the signature, the file and the type, and accepts a `FAILED` document.
+
+`policy.uri` is the digest of the catalog again, as an
+[RFC 6920](https://www.rfc-editor.org/rfc/rfc6920) name: `ni:///sha-256;` and the
+digest in base64url without padding. It names the file and is not an address to
+open. To get both values from a catalog:
+
+```bash
+sha256sum catalog.yaml   # policy.digest
+openssl dgst -sha256 -binary catalog.yaml | openssl base64 -A | tr '+/' '-_' | tr -d '='
+```

@@ -59,8 +59,10 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
+    UnrecognizedFormatError,
     read_json_artifact,
 )
+from evidence_collector.parsers._intoto import is_own_output
 
 VSA_PREDICATE_TYPE = "https://slsa.dev/verification_summary/v1"
 
@@ -141,6 +143,9 @@ def parse_vsa(path: str | Path) -> ParsedVsa:
             f"File {artifact.path} is not a SLSA VSA: expected predicateType "
             f"'{VSA_PREDICATE_TYPE}', got '{data.get('predicateType')}'."
         )
+
+    if is_own_output(data):
+        raise UnrecognizedFormatError(f"VSA {artifact.path} only carries what this tool wrote.")
 
     predicate = data.get("predicate")
     if not isinstance(predicate, dict):

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 
 import typer
 
@@ -23,10 +23,14 @@ from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._text import escape
+from evidence_collector.controls.waivers import waived_control_ids
+from evidence_collector.domain.enums import ReleaseStatus
+from evidence_collector.domain.models import EvidenceBundle
 from evidence_collector.exporters._atomic import write_all_or_nothing
 from evidence_collector.exporters.intoto import (
     PREDICATE_TYPE_NAMES,
     PredicateType,
+    VsaInputError,
     build_dsse_envelope,
     build_statement,
     predicate_type_url,
@@ -91,15 +95,31 @@ def register(app: typer.Typer) -> None:
                 "--predicate-type",
                 help=(
                     "predicateType variant: 'evidence-bundle' (default, "
-                    "project-native) or 'svr' (in-toto Simple Verification "
+                    "project-native), 'svr' (in-toto Simple Verification "
                     "Result v0.2 — emits a verdict summary instead of the "
-                    "bundle). Deprecated: 'slsa-provenance' (the SLSA "
-                    "Provenance v1 URI on the bundle, without buildDefinition "
+                    "bundle) or 'vsa' (SLSA Verification Summary v1: the "
+                    "verdict about the artifact of the release. It needs "
+                    "--resource-uri and a bundle made with `run "
+                    "--artifact-digest`, and nothing checks that digest "
+                    "against the artifact). Deprecated: 'slsa-provenance' (the "
+                    "SLSA Provenance v1 URI on the bundle, without buildDefinition "
                     "or runDetails) and 'witness' (a witness.dev URI on the "
                     "bundle; `witness verify` was never tested against it)."
                 ),
             ),
         ] = "evidence-bundle",
+        resource_uri: Annotated[
+            str | None,
+            typer.Option(
+                "--resource-uri",
+                metavar="URI",
+                help=(
+                    "Only for --predicate-type vsa, which needs it: the URI that "
+                    "consumers fetch the artifact from. They compare it as text. "
+                    "It is written as given, and a presigned URL carries a credential."
+                ),
+            ),
+        ] = None,
     ) -> None:
         """Wrap BUNDLE_PATH as an in-toto Statement v1 JSON document."""
         if predicate_type not in PREDICATE_TYPE_NAMES:
@@ -109,12 +129,24 @@ def register(app: typer.Typer) -> None:
             )
             report_error(message, event="statement_failed", bundle=str(bundle_path))
             raise typer.Exit(code=EXIT_INPUT_ERROR)
+        if resource_uri is not None and predicate_type != "vsa":
+            message = "--resource-uri is only for --predicate-type vsa."
+            report_error(message, event="statement_failed", bundle=str(bundle_path))
+            raise typer.Exit(code=EXIT_INPUT_ERROR)
         bundle = load_bundle_or_exit(bundle_path, event="statement_failed")
 
         # Safe cast: predicate_type was validated against the literal
         # set above; mypy needs the explicit narrowing.
         predicate_type_literal = cast(PredicateType, predicate_type)
-        statement = build_statement(bundle, predicate_type=predicate_type_literal)
+        try:
+            statement = build_statement(
+                bundle, predicate_type=predicate_type_literal, resource_uri=resource_uri
+            )
+        except VsaInputError as exc:
+            report_error(
+                "Cannot write a VSA", exc, event="statement_failed", bundle=str(bundle_path)
+            )
+            raise typer.Exit(code=EXIT_INPUT_ERROR) from exc
         payloads = {output: json.dumps(statement, indent=2, sort_keys=False)}
 
         envelope_path: Path | None = None
@@ -129,7 +161,15 @@ def register(app: typer.Typer) -> None:
         write_all_or_nothing(payloads, inputs=[bundle_path])
 
         emitted_predicate_url = predicate_type_url(predicate_type_literal)
-        warning = _TYPE_WARNINGS.get(predicate_type_literal)
+        warnings: list[str] = []
+        if predicate_type_literal in _TYPE_WARNINGS:
+            warnings.append(_TYPE_WARNINGS[predicate_type_literal])
+        fields: dict[str, Any] = {}
+        if predicate_type == "vsa":
+            fields["verification_result"] = statement["predicate"]["verificationResult"]
+            warnings += _vsa_warnings(bundle)
+        if warnings:
+            fields["warnings"] = warnings
         if is_json_logs():
             emit_event(
                 "statement_emitted",
@@ -138,7 +178,7 @@ def register(app: typer.Typer) -> None:
                 envelope=str(envelope_path) if envelope_path else None,
                 predicate_type=emitted_predicate_url,
                 predicate_type_name=predicate_type,
-                **({"warnings": [warning]} if warning else {}),
+                **fields,
             )
         else:
             console.print(
@@ -149,5 +189,26 @@ def register(app: typer.Typer) -> None:
                 console.print(
                     f"[output]DSSE envelope (unsigned)[/output] → {escape(str(envelope_path))}"
                 )
-            if warning:
-                error_console.print(f"[status.warn]{warning}[/status.warn]", soft_wrap=True)
+            if predicate_type == "vsa":
+                console.print(
+                    f"[output]verificationResult[/output] {fields['verification_result']}"
+                )
+            for warning in warnings:
+                error_console.print(f"[status.warn]{escape(warning)}[/status.warn]", soft_wrap=True)
+
+
+def _vsa_warnings(bundle: EvidenceBundle) -> list[str]:
+    """What the reader of a VSA cannot see in ``verificationResult``."""
+    warnings = []
+    if bundle.summary.release_status is ReleaseStatus.CONDITIONAL:
+        warnings.append(
+            "The release is conditional. A VSA can only say PASSED or FAILED, and only a "
+            "ready release is PASSED, so this one says FAILED."
+        )
+    if waived := waived_control_ids(bundle):
+        warnings.append(
+            f"{len(waived)} of {len(bundle.control_evaluations)} controls were waived, not "
+            f"verified: {', '.join(waived)}. The document names them only in the annotation "
+            "of its subject."
+        )
+    return warnings

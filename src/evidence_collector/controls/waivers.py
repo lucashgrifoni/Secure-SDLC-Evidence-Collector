@@ -59,6 +59,15 @@ def bundle_clock(bundle: EvidenceBundle) -> datetime:
     return generated if generated.tzinfo else generated.replace(tzinfo=UTC)
 
 
+def waived_control_ids(bundle: EvidenceBundle) -> list[str]:
+    """The controls that a waiver covers in ``bundle``, sorted."""
+    return sorted(
+        evaluation.control_id
+        for evaluation in bundle.control_evaluations
+        if evaluation.evaluation_status is ControlEvaluationStatus.WAIVED
+    )
+
+
 def applied_exception_ids(bundle: EvidenceBundle) -> set[str]:
     """The waivers that a WAIVED control of ``bundle`` refers to."""
     return {

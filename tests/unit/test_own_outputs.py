@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 from evidence_collector.cli.main import app
 from evidence_collector.collectors.local import LocalArtifactCollector, LocalCollectionReport
 from evidence_collector.domain.models import ReleaseContext
-from evidence_collector.exporters.intoto import PREDICATE_TYPE_NAMES
+from evidence_collector.exporters.intoto import PREDICATE_TYPE_NAMES, VERIFIER_ID_BASE
 
 SAMPLE = Path("examples/sample_release")
 CONTEXT = [
@@ -46,6 +46,7 @@ def bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
         *("--exceptions-dir", SAMPLE / "exceptions"),
         *("--output-dir", output),
         *("--fail-on", "conditional"),
+        *("--artifact-digest", "sha256:" + "ab" * 32),
     )
     return output / "bundle.json"
 
@@ -102,7 +103,8 @@ ENVELOPES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
 
 def _export(bundle: Path, directory: Path, predicate_type: str) -> dict[str, Any]:
     exported = directory / "statement.json"
-    _cli("statement", bundle, "--output", exported, "--predicate-type", predicate_type)
+    resource = ["--resource-uri", "pkg:pypi/payments-api@1.0"] if predicate_type == "vsa" else []
+    _cli("statement", bundle, "--output", exported, "--predicate-type", predicate_type, *resource)
     statement: dict[str, Any] = json.loads(exported.read_text(encoding="utf-8"))
     return statement
 
@@ -124,6 +126,27 @@ def test_an_exported_statement_is_ignored(
     assert report.evidence == []
     assert report.errors == []
     assert [path.name for path in report.ignored] == [name]
+
+
+@pytest.mark.parametrize("name", ENVELOPES)
+def test_a_failed_vsa_is_ignored(tmp_path: Path, bundle: Path, name: str) -> None:
+    """In the wrappers of GitHub and npm nobody reads the result, so FAILED would count too."""
+    statement = _export(bundle, tmp_path, "vsa")
+    statement["predicate"] |= {"verificationResult": "FAILED", "verifiedLevels": ["FAILED"]}
+    report = _collect(_artifacts(tmp_path, name, json.dumps(ENVELOPES[name](statement))))
+    assert (report.evidence, report.errors, len(report.ignored)) == ([], [], 1)
+
+
+@pytest.mark.parametrize(
+    "verifier", ["https://example.com/verifier", f"{VERIFIER_ID_BASE}-fork/v1"]
+)
+def test_a_vsa_of_another_verifier_is_still_evidence(
+    tmp_path: Path, bundle: Path, verifier: str
+) -> None:
+    statement = _export(bundle, tmp_path, "vsa")
+    statement["predicate"]["verifier"]["id"] = verifier
+    report = _collect(_artifacts(tmp_path, "vsa.json", json.dumps(statement)))
+    assert [evidence.producer for evidence in report.evidence] == [verifier]
 
 
 @pytest.mark.parametrize(
@@ -174,7 +197,7 @@ def _signed_whole(content: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("name", ENVELOPES)
 @pytest.mark.parametrize("given", [dict, _dsse, _sigstore, _signed_whole])
-@pytest.mark.parametrize("predicate_type", ["evidence-bundle", "svr"])
+@pytest.mark.parametrize("predicate_type", ["evidence-bundle", "svr", "vsa"])
 def test_an_exported_file_that_was_signed_as_a_whole_is_ignored(
     tmp_path: Path,
     bundle: Path,
@@ -246,4 +269,14 @@ def test_an_own_verdict_does_not_satisfy_a_control_on_the_next_run(
     verdict = signed(_export(tmp_path / "first" / "bundle.json", tmp_path, "svr"))
     answer = {"attestations": [_github_entry(verdict)]}
     (artifacts / "svr.json").write_text(json.dumps(answer), encoding="utf-8")
+    assert _control_statuses(artifacts, tmp_path / "second") == first
+
+
+def test_a_vsa_of_a_ready_release_does_not_satisfy_a_control_of_another(
+    tmp_path: Path, bundle: Path
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    shutil.copytree(SAMPLE / "artifacts", artifacts)
+    first = _control_statuses(artifacts, tmp_path / "first")
+    assert _export(bundle, artifacts, "vsa")["predicate"]["verificationResult"] == "PASSED"
     assert _control_statuses(artifacts, tmp_path / "second") == first

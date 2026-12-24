@@ -28,6 +28,7 @@ from typer.testing import CliRunner
 
 from evidence_collector.cli._errors import report_error
 from evidence_collector.cli.main import app
+from evidence_collector.exporters.intoto import PREDICATE_TYPE_NAMES
 
 _README = Path("README.md")
 # The command list, option groups and exit codes moved out of the README so
@@ -183,6 +184,11 @@ def test_the_help_of_statement_says_which_types_are_deprecated() -> None:
     assert "'evidence-bundle'" in current and "'svr'" in current
     assert "'witness'" in deprecated and "'slsa-provenance'" in deprecated
     assert "`witness verify` was never tested" in deprecated
+
+
+def test_the_reference_names_every_predicate_type_of_statement() -> None:
+    paragraph = _reference_paragraph("`statement --predicate-type` takes")
+    assert [name for name in PREDICATE_TYPE_NAMES if f"`{name}`" not in paragraph] == []
 
 
 def test_fail_on_ready_caveat_is_in_the_help_and_the_reference() -> None:

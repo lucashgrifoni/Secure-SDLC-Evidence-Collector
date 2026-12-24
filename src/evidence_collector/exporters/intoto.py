@@ -36,12 +36,16 @@ from __future__ import annotations
 
 import base64
 import json
+import re
+from datetime import UTC
 from typing import Any, Literal
 
 from evidence_collector import __version__
+from evidence_collector.controls.waivers import bundle_clock, waived_control_ids
 from evidence_collector.domain.digest import bundle_sha256
 from evidence_collector.domain.enums import ControlEvaluationStatus, ReleaseStatus
 from evidence_collector.domain.models import EvidenceBundle
+from evidence_collector.exporters._uri import is_absolute_uri
 
 # Declared explicitly because this module's constants are consumed from
 # other modules (the CLI validates `--predicate-type` against
@@ -55,11 +59,13 @@ __all__ = [
     "PREDICATE_TYPE_NAMES",
     "PREDICATE_TYPE_SLSA_PROVENANCE",
     "PREDICATE_TYPE_SVR",
+    "PREDICATE_TYPE_VSA",
     "PREDICATE_TYPE_WITNESS",
     "SVR_PROPERTY_PREFIX",
     "SVR_PROPERTY_RELEASE_READY",
     "VERIFIER_ID_BASE",
     "PredicateType",
+    "VsaInputError",
     "build_dsse_envelope",
     "build_statement",
     "predicate_type_url",
@@ -98,13 +104,18 @@ PREDICATE_TYPE_SLSA_PROVENANCE = "https://slsa.dev/provenance/v1"
 # guarantee this project sells.
 PREDICATE_TYPE_SVR = "https://in-toto.io/attestation/svr/v0.2"
 
-PredicateType = Literal["evidence-bundle", "witness", "slsa-provenance", "svr"]
+# SLSA Verification Summary Attestation. The only variant about the artifact
+# of the release and not about the bundle (see ``_vsa_predicate``).
+PREDICATE_TYPE_VSA = "https://slsa.dev/verification_summary/v1"
+
+PredicateType = Literal["evidence-bundle", "witness", "slsa-provenance", "svr", "vsa"]
 
 _PREDICATE_TYPE_BY_NAME: dict[PredicateType, str] = {
     "evidence-bundle": PREDICATE_TYPE_EVIDENCE_BUNDLE,
     "witness": PREDICATE_TYPE_WITNESS,
     "slsa-provenance": PREDICATE_TYPE_SLSA_PROVENANCE,
     "svr": PREDICATE_TYPE_SVR,
+    "vsa": PREDICATE_TYPE_VSA,
 }
 
 # Prefix for the strings in the SVR ``properties`` array. The spec has no
@@ -124,6 +135,20 @@ SVR_PROPERTY_RELEASE_READY = f"{SVR_PROPERTY_PREFIX}RELEASE_READY"
 # CLI validates against this rather than repeating the list, so a new
 # variant cannot be registered here and stay silently unreachable there.
 PREDICATE_TYPE_NAMES: tuple[str, ...] = tuple(_PREDICATE_TYPE_BY_NAME)
+
+
+# No version: verifiers compare this id as text. The path is needed: `is_own_output`
+# knows an id under the project's URL as ours, here and in 4.3.5 and 4.3.6, but
+# not the URL alone.
+_VSA_VERIFIER_ID = f"{VERIFIER_ID_BASE}/release-verdict"
+
+_SHA256_DIGEST = re.compile(r"sha256:([0-9a-f]{64})", re.IGNORECASE)
+_DRIVE = re.compile(r"[A-Za-z]:")
+_USER_INFORMATION = re.compile(r"[^:/?#]+://[^/?#]*@")
+
+
+class VsaInputError(ValueError):
+    """A fact that a VSA has to state is missing or cannot be used."""
 
 
 def predicate_type_url(name: PredicateType) -> str:
@@ -185,12 +210,21 @@ def _svr_predicate(bundle: EvidenceBundle) -> dict[str, Any]:
     wall clock, so the Statement stays a pure function of its input and
     re-running the export on the same bundle is byte-identical.
 
-    ``policies`` is an empty array, which the spec explicitly permits. A
-    ResourceDescriptor needs at least one of ``uri``, ``digest`` or
-    ``content``, and the bundle does not record a resolvable identifier
-    for the control catalogue it was evaluated against. Emitting a
-    plausible-looking URI we never read would be fabricated provenance.
+    ``policies`` is an empty array, which the spec explicitly permits. The
+    catalog that the bundle records since schema 2.1.0 could go there, but
+    that would change the bytes of an output that exists.
     """
+    return {
+        "verifier": {
+            "id": f"{VERIFIER_ID_BASE}/v{__version__}",
+            "policies": [],
+        },
+        "timeCreated": bundle.generated_at.isoformat().replace("+00:00", "Z"),
+        "properties": _passed_properties(bundle),
+    }
+
+
+def _passed_properties(bundle: EvidenceBundle) -> list[str]:
     properties = sorted(
         f"{SVR_PROPERTY_PREFIX}{evaluation.control_id}_PASSED"
         for evaluation in bundle.control_evaluations
@@ -198,20 +232,97 @@ def _svr_predicate(bundle: EvidenceBundle) -> dict[str, Any]:
     )
     if bundle.summary.release_status is ReleaseStatus.READY:
         properties.append(SVR_PROPERTY_RELEASE_READY)
+    return properties
+
+
+def _vsa_subject(bundle: EvidenceBundle) -> list[dict[str, Any]]:
+    """The artifact of the release, with the bundle and its waived controls as an annotation."""
+    recorded = bundle.release.artifact_digest
+    make_again = "Make the bundle again with run --artifact-digest sha256:<64 hex digits>"
+    if recorded is None:
+        raise VsaInputError(f"the bundle records no digest of the artifact. {make_again}")
+    digest = _SHA256_DIGEST.fullmatch(recorded)
+    if digest is None:
+        raise VsaInputError(
+            "the digest of the artifact in the bundle is not sha256: and 64 hex digits. "
+            f"{make_again}"
+        )
+    evaluated: dict[str, Any] = {"sha256": bundle_sha256(bundle)}
+    if waived := waived_control_ids(bundle):
+        evaluated["waivedControls"] = waived
+    return [
+        {
+            "name": f"{bundle.application.repository}@{bundle.release.release_id}",
+            "digest": {"sha256": digest.group(1).lower()},
+            "annotations": {"sdlcEvidenceBundle": evaluated},
+        }
+    ]
+
+
+def _vsa_predicate(bundle: EvidenceBundle, resource_uri: str | None) -> dict[str, Any]:
+    """Return a SLSA VSA v1 predicate with the verdict of this bundle.
+
+    See https://slsa.dev/spec/v1.2/verification_summary. A VSA can only say
+    PASSED or FAILED, and only a ``ready`` release is PASSED.
+    ``inputAttestations`` and ``slsaVersion`` are left out: the collector
+    does not verify the attestations it reads and states no SLSA level.
+    """
+    catalog = bundle.catalog
+    if catalog is None:
+        raise VsaInputError(
+            "the bundle does not record its control catalog, which is the policy of a VSA. "
+            "Make the bundle again with this version"
+        )
+    ready = bundle.summary.release_status is ReleaseStatus.READY
+    verified = bundle_clock(bundle).astimezone(UTC)
     return {
-        "verifier": {
-            "id": f"{VERIFIER_ID_BASE}/v{__version__}",
-            "policies": [],
+        "verifier": {"id": _VSA_VERIFIER_ID},
+        "timeVerified": verified.isoformat().replace("+00:00", "Z"),
+        "resourceUri": _shareable_uri(resource_uri),
+        "policy": {
+            "uri": _digest_uri(catalog.sha256),
+            "digest": {"sha256": catalog.sha256},
         },
-        "timeCreated": bundle.generated_at.isoformat().replace("+00:00", "Z"),
-        "properties": properties,
+        "verificationResult": "PASSED" if ready else "FAILED",
+        "verifiedLevels": _passed_properties(bundle) if ready else ["FAILED"],
     }
+
+
+def _digest_uri(sha256: str) -> str:
+    """The RFC 6920 name of a file: a URI for a catalog that has no address of its own."""
+    name = base64.urlsafe_b64encode(bytes.fromhex(sha256)).decode("ascii").rstrip("=")
+    return f"ni:///sha-256;{name}"
+
+
+def _shareable_uri(uri: str | None) -> str:
+    """Return ``uri`` when it means the same on every machine and holds no user information.
+
+    No message quotes it, because the user information can be a password.
+    """
+    if uri and _DRIVE.match(uri):
+        raise VsaInputError(
+            "--resource-uri starts with one letter and a colon, like a path on a Windows drive"
+        )
+    if not uri or not is_absolute_uri(uri):
+        raise VsaInputError(
+            "--resource-uri has to be the absolute URI that consumers fetch the artifact from, "
+            "for example pkg:pypi/payments-api@1.2.3"
+        )
+    if uri.lower().startswith("file:"):
+        raise VsaInputError("--resource-uri names a file on one machine")
+    if _USER_INFORMATION.match(uri):
+        raise VsaInputError(
+            "--resource-uri has user information before the host, which can be a password. "
+            "Take out what is between // and @"
+        )
+    return uri
 
 
 def build_statement(
     bundle: EvidenceBundle,
     *,
     predicate_type: PredicateType = "evidence-bundle",
+    resource_uri: str | None = None,
 ) -> dict[str, Any]:
     """Return an in-toto Statement v1 dict that wraps ``bundle``.
 
@@ -226,22 +337,31 @@ def build_statement(
     * ``slsa-provenance`` — deprecated, and the CLI warns about it. The
       bundle under ``https://slsa.dev/provenance/v1``, without the
       ``buildDefinition`` and ``runDetails`` that this type requires.
-    * ``svr`` — in-toto SVR v0.2. **The only variant whose predicate is
-      not the bundle**: it emits a real SVR body summarising which
+    * ``svr`` — in-toto SVR v0.2. **Its predicate is not the
+      bundle**: it emits a real SVR body summarising which
       controls passed. Use it where a policy engine gates on verified
       properties rather than on raw evidence. The bundle itself is not
       carried, so a consumer who needs the underlying evidence should
-      take one of the other three variants (or the bundle) as well.
+      take one of the three variants above (or the bundle) as well.
+    * ``vsa`` — SLSA Verification Summary v1: the verdict, about the
+      artifact whose digest the bundle records. It needs ``resource_uri``,
+      the URI that consumers fetch the artifact from, and raises
+      :class:`VsaInputError` when a fact it has to state is missing.
 
     The output is plain JSON-serialisable types so callers can write
     it to disk with ``json.dumps`` and feed it directly to ``cosign
     attest --predicate <file>``.
     """
-    predicate = _svr_predicate(bundle) if predicate_type == "svr" else _bundle_payload(bundle)
+    if predicate_type == "vsa":
+        subject = _vsa_subject(bundle)
+        predicate = _vsa_predicate(bundle, resource_uri)
+    else:
+        subject = _subject_for_bundle(bundle)
+        predicate = _svr_predicate(bundle) if predicate_type == "svr" else _bundle_payload(bundle)
     return {
         "_type": IN_TOTO_TYPE,
         "predicateType": predicate_type_url(predicate_type),
-        "subject": _subject_for_bundle(bundle),
+        "subject": subject,
         "predicate": predicate,
     }
 

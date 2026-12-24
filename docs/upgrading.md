@@ -123,6 +123,22 @@ a policy that reads only `predicateType` can take it for one of them.
 Use `evidence-bundle`, the default, or `svr`, and change the type that your
 policy expects. A later major version may remove the two values.
 
+### `statement --predicate-type vsa`
+
+The new type writes the verdict as a SLSA Verification Summary Attestation about
+the artifact of the release. It needs `--resource-uri` and a bundle made with
+`run --artifact-digest`. A `conditional` release is `FAILED` in it. How to sign
+and check one is in the
+[CLI reference](cli-reference.md#slsa-verification-summary).
+
+A VSA that this tool wrote is not evidence. One that is left in `--artifacts-dir`
+is listed among the ignored artifacts. Earlier versions do not know that. Up to
+4.3.6 they take the `.json` file of a `ready` release as evidence of an
+attestation. 4.3.4 and older take the wrapped forms too: a response of the GitHub
+attestations API or of npm counts as an attestation even when the VSA in it is
+`FAILED`, and a DSSE envelope or a Sigstore bundle is recorded as a generic
+attestation. Keep these files out of the input directories of those versions.
+
 ### `vex --author`
 
 The new option names the individual or organization that answers for an OpenVEX
