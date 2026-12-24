@@ -1,6 +1,6 @@
 # ADR 0007 — in-toto Statement predicate type variants
 
-- Status: accepted
+- Status: accepted; `witness` and `slsa-provenance` deprecated, see the last amendment
 - Date: 2026-05-19
 - Deciders: Lucas Henrique Grifoni
 - Supersedes: none
@@ -158,3 +158,32 @@ checked, so they are qualified here instead of rewritten.
   fields will not find them. Use the variant only where the consumer is known to accept
   the bundle under that URI, never as a substitute for real SLSA
   provenance in a provenance-gated deployment.
+
+## Amendment 2026-12-24 — `witness` and `slsa-provenance` are deprecated
+
+Both values are still accepted and write the same bytes. From 4.4.0,
+`statement` warns when one of them is used. Do not follow the use cases
+that this ADR gives for them:
+
+- **`slsa-provenance`.** SLSA requires `buildDefinition` and `runDetails` in
+  a predicate of [this type](https://slsa.dev/spec/v1.2/build-provenance),
+  and the bundle has neither. An artifact attested with `actions/attest`
+  under this type passes the predicate type check of
+  [`gh attestation verify`](https://cli.github.com/manual/gh_attestation_verify),
+  because this is the type it expects by default, and that check does not
+  look for the two fields. The signature and the subject are still checked
+  (read in the manual and the source of `gh`, not run).
+- **`witness`.** Witness does not define this type. The URI does not resolve,
+  and go-witness has no schema for it. go-witness finds attestations by the
+  name of their collection and by the attestors in it, and the bundle has
+  neither (read in the source at `c8087d9`; `witness verify` was not run).
+  in-toto does not register types and relies on
+  [URI namespaces](https://github.com/in-toto/attestation/blob/main/spec/v1/field_types.md#typeuri)
+  to keep them apart, and `witness.dev` is not a namespace of this project.
+
+Use `evidence-bundle` for the bundle and `svr` for the verdict. For build
+provenance, use the one that your build platform signs.
+
+The removal of the two values is not decided. It would be a breaking change,
+so it needs the issue and the comment period that `GOVERNANCE.md` asks for,
+and an ADR that supersedes this part of the decision.

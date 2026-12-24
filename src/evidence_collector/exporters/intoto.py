@@ -80,17 +80,12 @@ PREDICATE_TYPE = (
 )
 PREDICATE_TYPE_EVIDENCE_BUNDLE = PREDICATE_TYPE
 
-# Witness-compatible variant. Witness (https://witness.dev) uses in-toto
-# Statement v1 envelopes with per-attestor predicate types under the
-# witness.dev namespace. The collector emits a single product-shaped
-# attestation that carries the bundle as a custom payload so Witness
-# verifiers ingest it without bespoke parsers.
+# Deprecated (ADR-0007, 2026-12-24): Witness does not define this type,
+# and the predicate is the bundle.
 PREDICATE_TYPE_WITNESS = "https://witness.dev/attestations/custom/sdlc-evidence/v0.1"
 
-# SLSA Provenance v1 variant. Useful when the bundle should travel
-# alongside or in place of a SLSA provenance attestation (GUAC,
-# slsa-verifier, Kyverno). We keep the bundle as the predicate payload
-# and let the consumer derive build metadata from it.
+# Deprecated (ADR-0007, 2026-12-24): the predicate is the bundle, which
+# has no buildDefinition or runDetails, so it is not SLSA provenance.
 PREDICATE_TYPE_SLSA_PROVENANCE = "https://slsa.dev/provenance/v1"
 
 # SVR (Simple Verification Result) variant. in-toto vetted this predicate
@@ -226,13 +221,11 @@ def build_statement(
     * ``evidence-bundle`` (default) — project-native predicate type
       (``…/predicate/sdlc-evidence/v1``). Use when the consumer expects
       raw Secure SDLC evidence semantics.
-    * ``witness`` — Witness-compatible custom attestation. The bundle
-      payload travels as the predicate body so Witness verifiers can
-      consume it without bespoke parsers.
-    * ``slsa-provenance`` — advertised as ``https://slsa.dev/provenance/v1``
-      for tooling that gates on the SLSA predicate type (GUAC,
-      slsa-verifier, policy-controller). Consumers should still rely on
-      the bundle's own ``release`` block for build metadata.
+    * ``witness`` — deprecated, and the CLI warns about it. The bundle
+      under a ``witness.dev`` type that Witness does not define.
+    * ``slsa-provenance`` — deprecated, and the CLI warns about it. The
+      bundle under ``https://slsa.dev/provenance/v1``, without the
+      ``buildDefinition`` and ``runDetails`` that this type requires.
     * ``svr`` — in-toto SVR v0.2. **The only variant whose predicate is
       not the bundle**: it emits a real SVR body summarising which
       controls passed. Use it where a policy engine gates on verified

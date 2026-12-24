@@ -64,6 +64,16 @@ def test_verify_preserves_digest_match_and_drift(bundle_file: Path) -> None:
     assert _run("verify", str(bundle_file), "--expected", "0" * 64).returncode == 2
 
 
+def test_the_type_warning_of_statement_is_one_line_on_stderr(
+    bundle_file: Path, tmp_path: Path
+) -> None:
+    output = str(tmp_path / "statement.json")
+    result = _run("statement", str(bundle_file), "-o", output, "--predicate-type", "witness")
+    assert result.returncode == 0
+    (line,) = result.stderr.splitlines()
+    assert "--predicate-type witness is deprecated" in line
+
+
 @pytest.mark.parametrize(
     "command",
     [

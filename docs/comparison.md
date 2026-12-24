@@ -89,8 +89,8 @@ are open source. Each makes different trade-offs.
   JSON Schema), Markdown and HTML reports, SARIF 2.1.0 (`sarif`), OpenVEX
   0.2.0 (`vex`), OSCAL 1.1.2 Catalog and Assessment Results (`oscal`), and an
   in-toto Statement v1 with an optional unsigned DSSE envelope (`statement`;
-  the `slsa-provenance` variant only advertises the SLSA Provenance v1
-  predicate type, its body is the bundle). `guac` writes a project-defined
+  the deprecated `slsa-provenance` variant only advertises the SLSA Provenance
+  v1 predicate type, its body is the bundle). `guac` writes a project-defined
   container for GUAC ingestion, not a standard format. CycloneDX, SPDX and
   OSV are formats the collector reads, not ones it writes.
 - The control catalog is YAML; teams override or extend it without forking
