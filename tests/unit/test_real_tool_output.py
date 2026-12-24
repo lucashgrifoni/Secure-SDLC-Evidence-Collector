@@ -116,6 +116,18 @@ def test_trivy_medium_secret_fails_the_secrets_scan() -> None:
     assert evidence.status == EvidenceStatus.FAILED
 
 
+@pytest.mark.parametrize("name", ["bandit.json", "bandit-clean.json"])
+def test_the_json_of_bandit_is_not_a_clean_dependency_scan(
+    sample_release: ReleaseContext, tmp_path: Path, name: str
+) -> None:
+    shutil.copy(REAL / "bandit" / name, tmp_path)
+
+    report = LocalArtifactCollector(sample_release, artifacts_dirs=[tmp_path]).collect()
+
+    assert report.evidence == []
+    assert [path.name for path in report.ignored] == [name]
+
+
 def test_checkov_sarif_is_iac_evidence(sample_release: ReleaseContext) -> None:
     parsed = parse_sarif(REAL / "checkov" / "checkov.sarif")
     assert parsed.tool_name == "Checkov"

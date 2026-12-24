@@ -247,11 +247,29 @@ def _collect_cves_from_strings(values: Any, sink: set[str]) -> None:
 
 
 def _is_osv_scanner_envelope(data: dict[str, Any]) -> bool:
-    return isinstance(data.get("results"), list)
+    """True for a report of OSV-Scanner, and not for another tool with a ``results`` list.
+
+    Bandit, Semgrep and tfsec have one too. OSV-Scanner writes ``packages`` in every
+    result. Its clean report is ``{"results": []}``, and since 1.5 also has
+    ``experimental_config``.
+    """
+    results = data.get("results")
+    if not isinstance(results, list):
+        return False
+    if not results:
+        return len(data) == 1 or "experimental_config" in data
+    return any(isinstance(result, dict) and "packages" in result for result in results)
 
 
 def _is_single_osv_record(data: dict[str, Any]) -> bool:
     return isinstance(data.get("id"), str) and isinstance(data.get("affected"), list)
+
+
+def looks_like_osv(data: Any) -> bool:
+    """True for a report of OSV-Scanner or a single OSV record, given its parsed JSON."""
+    return isinstance(data, dict) and (
+        _is_osv_scanner_envelope(data) or _is_single_osv_record(data)
+    )
 
 
 def _parse_osv_scanner_envelope(

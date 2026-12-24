@@ -140,6 +140,22 @@ code. Before, it could exit `120` or `1` instead, and `1` is the code of a
 to stdout. A stderr that goes to the null device, or to a file that can be written,
 was never affected.
 
+### JSON files of other tools
+
+The collector recognises a JSON report by its keys, and other tools use some of the
+same names. These files were taken for a format that they are not:
+
+| File | Was recorded as |
+|---|---|
+| `bandit -f json`, `semgrep --json`, `tfsec -f json` and other files with a list called `results` | A passed `sca_scan` with no findings, even when the tool had found some |
+| OpenAPI documents, answers of the SonarQube web API and Nexus IQ reports, which have the key `components` | A CycloneDX `sbom` |
+| The result of a Cypress run saved as JSON, which has a list called `runs` | A passed `sast_scan`, even when tests had failed |
+
+They are now listed among the ignored artifacts, and a release that counted on one can
+lose the control that it met. With `--strict-inputs`, such a file ends the run with
+exit `3`. For the scanners, give the SARIF report instead, and for Cypress the JUnit
+report. OSV, CycloneDX, SPDX and SARIF reports are read as before.
+
 ## 4.3.6
 
 ### YAML inputs

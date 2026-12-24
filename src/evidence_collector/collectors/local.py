@@ -88,10 +88,12 @@ from evidence_collector.parsers.inspect_eval import looks_like_inspect_log
 from evidence_collector.parsers.intoto_provenance import file_has_provenance
 from evidence_collector.parsers.intoto_statement import file_has_ingestable_statement
 from evidence_collector.parsers.intoto_vsa import VSA_PREDICATE_TYPE
+from evidence_collector.parsers.osv import looks_like_osv
 from evidence_collector.parsers.promptfoo import looks_like_promptfoo_output
 from evidence_collector.parsers.registry_attestation import looks_like_registry_attestation
 from evidence_collector.parsers.release_attestation import file_has_release_attestation
-from evidence_collector.parsers.sbom import is_spdx3
+from evidence_collector.parsers.sarif import looks_like_sarif
+from evidence_collector.parsers.sbom import looks_like_sbom
 from evidence_collector.parsers.trivy_json import looks_like_trivy_json
 from evidence_collector.paths import posix_path_in, redact_path_in, relative_to_root
 
@@ -835,24 +837,11 @@ def _is_directory_link(path: Path) -> bool:
 
 
 def _looks_like_sarif(path: Path) -> bool:
-    if path.suffix.lower() != ".json":
-        return False
-    data = _peek_json(path)
-    return isinstance(data, dict) and "runs" in data
+    return path.suffix.lower() == ".json" and looks_like_sarif(_peek_json(path))
 
 
 def _looks_like_sbom(path: Path) -> bool:
-    if path.suffix.lower() != ".json":
-        return False
-    data = _peek_json(path)
-    if not isinstance(data, dict):
-        return False
-    return (
-        data.get("bomFormat") == "CycloneDX"
-        or "components" in data
-        or "spdxVersion" in data
-        or is_spdx3(data)
-    )
+    return path.suffix.lower() == ".json" and looks_like_sbom(_peek_json(path))
 
 
 def _looks_like_vsa(path: Path) -> bool:
@@ -978,22 +967,7 @@ def _looks_like_croissant(path: Path) -> bool:
 
 
 def _looks_like_osv(path: Path) -> bool:
-    """Detect OSV-Scanner native output or a single OSV record.
-
-    OSV-Scanner emits ``{"results": [...]}`` and a single OSV record
-    carries ``{"id": "...", "affected": [...]}`` at the top level. We
-    avoid matching on filename only because OSV-Scanner is often run
-    with ``--format json --output osv.json`` but other tools also use
-    that filename.
-    """
-    if path.suffix.lower() != ".json":
-        return False
-    data = _peek_json(path)
-    if not isinstance(data, dict):
-        return False
-    if isinstance(data.get("results"), list):
-        return True
-    return isinstance(data.get("id"), str) and isinstance(data.get("affected"), list)
+    return path.suffix.lower() == ".json" and looks_like_osv(_peek_json(path))
 
 
 def _looks_like_zap(path: Path) -> bool:

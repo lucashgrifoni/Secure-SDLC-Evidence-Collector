@@ -215,6 +215,20 @@ def _is_suppressed(result: dict[str, Any]) -> bool:
     )
 
 
+def looks_like_sarif(data: Any) -> bool:
+    """True for a SARIF log, given its parsed JSON.
+
+    Cypress has a list called ``runs`` too, with neither ``tool`` nor ``results`` in it.
+    A log with no run to read stays SARIF, so that the parser says what is wrong.
+    """
+    if not isinstance(data, dict) or "runs" not in data:
+        return False
+    runs = data["runs"]
+    if not isinstance(runs, list) or not runs:
+        return True
+    return any(not isinstance(run, dict) or "tool" in run or "results" in run for run in runs)
+
+
 def _invocation_signals(run: dict[str, Any]) -> tuple[bool, int]:
     """Whether an invocation failed, and how many error notifications it raised."""
     failed = False
