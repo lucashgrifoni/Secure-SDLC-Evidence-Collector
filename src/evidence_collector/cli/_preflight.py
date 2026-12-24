@@ -1,6 +1,6 @@
 """Environment checks that must keep working on a broken install.
 
-Everything here imports the standard library only. A missing runtime
+Everything here needs the standard library only. A missing runtime
 dependency (``defusedxml``, say) used to crash every command at import time
 with a raw traceback, ``doctor`` included, so the one command meant to diagnose
 a broken install could never report its own ``Import:`` failures. The CLI entry
@@ -19,6 +19,8 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Final
+
+from evidence_collector.cli._stderr import make_stderr_optional
 
 CheckResult = tuple[str, bool, str]
 
@@ -188,6 +190,7 @@ def force_utf8_std_streams() -> None:
 
 def _report_missing_dependency(module: str, exc: ModuleNotFoundError, argv: list[str]) -> int:
     force_utf8_std_streams()
+    make_stderr_optional()
     positional = [arg for arg in argv if arg not in _GLOBAL_FLAGS]
     if positional[:1] == ["doctor"] and not {"--help", "-h"} & set(argv):
         return _plain_doctor(module, exc, argv)
