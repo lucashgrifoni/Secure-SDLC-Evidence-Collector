@@ -123,6 +123,9 @@ def is_own_output(statement: dict[str, Any]) -> bool:
     verdict was `not_ready`.
     """
     predicate = statement.get("predicate")
+    # A signer wraps the file it gets, so the whole Statement can be the predicate.
+    while isinstance(predicate, dict) and (inner := unwrap(predicate)[0]) is not None:
+        predicate = inner.get("predicate")
     if not isinstance(predicate, dict):
         return False
     if {"bundle_id", "bundle_version"} <= predicate.keys():

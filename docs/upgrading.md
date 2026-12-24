@@ -156,6 +156,15 @@ lose the control that it met. With `--strict-inputs`, such a file ends the run w
 exit `3`. For the scanners, give the SARIF report instead, and for Cypress the JUnit
 report. OSV, CycloneDX, SPDX and SARIF reports are read as before.
 
+### Statements of this tool that were signed as a whole file
+
+`cosign attest --predicate` and `actions/attest` put the file that they get inside a
+new Statement. When that file was the whole output of `statement`, or its envelope,
+the next run could take the result for an attestation of the artifact, and a
+`conditional` release could become `ready`. It is now listed among the ignored
+artifacts, as the file itself is. With `--strict-inputs`, it ends the run with exit
+`3`. A release that counted on one can lose the control that it met.
+
 ### Reports of IaC scanners
 
 These reports are now `iac_scan`:
