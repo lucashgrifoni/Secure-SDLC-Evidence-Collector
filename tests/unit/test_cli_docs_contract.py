@@ -177,6 +177,14 @@ def test_catalog_help_is_the_same_on_every_evaluating_command() -> None:
     assert len(set(helps.values())) == 1, helps
 
 
+def test_the_help_of_statement_says_which_types_are_deprecated() -> None:
+    text = _option_help("statement", "--predicate-type")
+    current, _, deprecated = text.partition("Deprecated: ")
+    assert "'evidence-bundle'" in current and "'svr'" in current
+    assert "'witness'" in deprecated and "'slsa-provenance'" in deprecated
+    assert "`witness verify` was never tested" in deprecated
+
+
 def test_fail_on_ready_caveat_is_in_the_help_and_the_reference() -> None:
     for path in ("run", "evaluate"):
         assert "'ready' is accepted and behaves like conditional" in _option_help(path, "--fail-on")

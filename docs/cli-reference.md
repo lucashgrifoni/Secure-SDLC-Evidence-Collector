@@ -345,6 +345,11 @@ compare. One where every part was edited to agree is not: that takes `--expected
 or a signature. The control catalog is not read, so the coverage score and the
 types of evidence that each control asks for are taken as the bundle has them.
 
+`statement --predicate-type` takes `evidence-bundle`, the default, for the whole
+bundle, or `svr` for the verdict. `witness` and `slsa-provenance` are deprecated
+and give a warning, because the bundle is neither a Witness attestation nor SLSA
+provenance ([ADR-0007](adr/0007-intoto-predicate-type-variants.md)).
+
 Release status is **derived from the criticality of gaps**, never from the
 numeric score, so a cosmetic "high score" cannot override a missing
 critical control. Scores exist only to signal coverage direction over time.

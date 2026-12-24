@@ -18,7 +18,7 @@ from typing import Annotated, cast
 import typer
 
 from evidence_collector.cli._bundle_io import load_bundle_or_exit
-from evidence_collector.cli._errors import report_error
+from evidence_collector.cli._errors import error_console, report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli._logging import emit_event
 from evidence_collector.cli._state import console, is_json_logs
@@ -31,6 +31,20 @@ from evidence_collector.exporters.intoto import (
     build_statement,
     predicate_type_url,
 )
+
+# ADR-0007, amendment of 2026-12-24: the bundle is not what either type says it is.
+_TYPE_WARNINGS: dict[PredicateType, str] = {
+    "witness": (
+        "--predicate-type witness is deprecated: it puts a type under witness.dev on the "
+        "bundle, and Witness does not define that type. Use evidence-bundle (the default) or "
+        "svr instead. A later major version may remove it."
+    ),
+    "slsa-provenance": (
+        "--predicate-type slsa-provenance is deprecated: it puts the SLSA provenance type on "
+        "the bundle, which has no buildDefinition or runDetails. Use evidence-bundle (the "
+        "default) or svr instead. A later major version may remove it."
+    ),
+}
 
 
 def register(app: typer.Typer) -> None:
@@ -77,14 +91,12 @@ def register(app: typer.Typer) -> None:
                 "--predicate-type",
                 help=(
                     "predicateType variant: 'evidence-bundle' (default, "
-                    "project-native), 'witness' (a witness.dev-namespaced "
-                    "predicate URI; the predicate is still the bundle, and "
-                    "`witness verify` has not been tested against it), "
-                    "'slsa-provenance' (advertises the SLSA "
-                    "Provenance v1 URI; the predicate is still the bundle, "
-                    "without buildDefinition or runDetails), or 'svr' (in-toto "
-                    "Simple Verification Result "
-                    "v0.2 — emits a verdict summary instead of the bundle)."
+                    "project-native) or 'svr' (in-toto Simple Verification "
+                    "Result v0.2 — emits a verdict summary instead of the "
+                    "bundle). Deprecated: 'slsa-provenance' (the SLSA "
+                    "Provenance v1 URI on the bundle, without buildDefinition "
+                    "or runDetails) and 'witness' (a witness.dev URI on the "
+                    "bundle; `witness verify` was never tested against it)."
                 ),
             ),
         ] = "evidence-bundle",
@@ -117,6 +129,7 @@ def register(app: typer.Typer) -> None:
         write_all_or_nothing(payloads, inputs=[bundle_path])
 
         emitted_predicate_url = predicate_type_url(predicate_type_literal)
+        warning = _TYPE_WARNINGS.get(predicate_type_literal)
         if is_json_logs():
             emit_event(
                 "statement_emitted",
@@ -125,6 +138,7 @@ def register(app: typer.Typer) -> None:
                 envelope=str(envelope_path) if envelope_path else None,
                 predicate_type=emitted_predicate_url,
                 predicate_type_name=predicate_type,
+                **({"warnings": [warning]} if warning else {}),
             )
         else:
             console.print(
@@ -135,3 +149,5 @@ def register(app: typer.Typer) -> None:
                 console.print(
                     f"[output]DSSE envelope (unsigned)[/output] → {escape(str(envelope_path))}"
                 )
+            if warning:
+                error_console.print(f"[status.warn]{warning}[/status.warn]", soft_wrap=True)

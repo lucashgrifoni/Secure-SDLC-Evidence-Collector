@@ -29,6 +29,7 @@ from typer.testing import CliRunner
 
 from evidence_collector.cli.main import app
 from evidence_collector.domain.models import EvidenceBundle
+from tests.conftest import Cli
 
 
 @pytest.fixture
@@ -152,6 +153,57 @@ def test_statement_rejects_unknown_predicate_type(runner: CliRunner, sample_bund
     # 3, not 2, since 3.0.0: a rejected input is an input error, not a verdict.
     assert result.exit_code == 3
     assert "predicate-type" in result.output.lower() or "bogus" in result.output
+
+
+_WRONG_TYPES = {
+    "witness": "Witness does not define that type",
+    "slsa-provenance": "has no buildDefinition or runDetails",
+}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("name", _WRONG_TYPES)
+def test_a_type_that_does_not_fit_the_bundle_gives_a_warning(
+    cli: Cli, sample_bundle: Path, tmp_path: Path, name: str
+) -> None:
+    output = tmp_path / "statement.json"
+    arguments = ["statement", sample_bundle, "-o", output, "--predicate-type", name]
+
+    code, out, err = cli(*arguments)
+    assert code == 0
+    assert f"--predicate-type {name} is deprecated" in err
+    assert _WRONG_TYPES[name] in err
+    assert "Use evidence-bundle (the default) or svr instead." in err
+    assert err.endswith("A later major version may remove it.")
+    assert "deprecated" not in out
+    assert json.loads(output.read_bytes())["predicate"] == json.loads(sample_bundle.read_bytes())
+
+    code, out, json_err = cli("--json-logs", *arguments)
+    assert (code, json_err) == (0, "")
+    assert json.loads(out)["warnings"] == [err]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("name", ["evidence-bundle", "svr"])
+def test_a_type_that_fits_gives_no_warning(
+    cli: Cli, sample_bundle: Path, tmp_path: Path, name: str
+) -> None:
+    arguments = ["statement", sample_bundle, "-o", tmp_path / "s.json", "--predicate-type", name]
+
+    code, _, err = cli(*arguments)
+    assert (code, err) == (0, "")
+    assert "warnings" not in json.loads(cli("--json-logs", *arguments)[1])
+
+
+@pytest.mark.integration
+def test_a_statement_that_was_not_written_gives_no_type_warning(
+    cli: Cli, sample_bundle: Path
+) -> None:
+    onto_the_bundle = ["statement", sample_bundle, "-o", sample_bundle]
+
+    code, _, err = cli(*onto_the_bundle, "--predicate-type", "witness")
+    assert code == 3
+    assert "deprecated" not in err
 
 
 # ---------------------------------------------------------------------------

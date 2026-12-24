@@ -114,6 +114,15 @@ off by default, and without it `evaluate` reads no artifact, as before.
 `collect` prints one more line, the SHA-256 of the evidence file, and the
 `evidence_collected` event has it as `sha256`.
 
+### `statement --predicate-type witness` and `slsa-provenance`
+
+Both values are deprecated. They still write the same files and exit `0`, and
+`statement` now warns about them on stderr. In the JSON logs the text is in
+`warnings`. The bundle is neither a Witness attestation nor build provenance, and
+a policy that reads only `predicateType` can take it for one of them.
+Use `evidence-bundle`, the default, or `svr`, and change the type that your
+policy expects. A later major version may remove the two values.
+
 ### `vex --author`
 
 The new option names the individual or organization that answers for an OpenVEX
