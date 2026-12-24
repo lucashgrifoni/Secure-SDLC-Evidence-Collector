@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.4.0](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.6...v4.4.0) (2026-12-24)
+
+
+### Added
+
+* **cli:** check the artifacts of a bundle with verify --artifact-root ([#49](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/49)) ([7b8d350](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/7b8d35059789d7ab80cf23c8bc35103aea4e3eab))
+* **cli:** check the control ids of waivers with exceptions validate --catalog ([#33](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/33)) ([16a41bc](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/16a41bcc85f5a62076224b3c13f853785d78080a))
+* **cli:** check the reports next to a bundle with verify --reports ([#46](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/46)) ([9ae840d](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/9ae840d19437092dd525fb0aef83d35108ca27de))
+* **cli:** compare the artifacts with the evidence in evaluate ([#35](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/35)) ([7e13e2f](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/7e13e2fedcb70b22ae697fe468ba96fef1e08195))
+* **cli:** find a bundle that contradicts itself with verify --consistency ([#48](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/48)) ([a00c80d](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/a00c80d4b6fa12d579bd642042b438c8e479f6f8))
+* **cli:** merge the evidence of several files in evaluate ([#34](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/34)) ([5483f00](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/5483f00f52328508b8cbaffd404367181608642e))
+* **cli:** name who answers for a VEX document with vex --author ([#50](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/50)) ([c946af3](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/c946af37940863bcb16eb330ccf0900431a43dd1))
+* **cli:** stop on unused inputs with --strict-inputs ([#23](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/23)) ([21cd065](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/21cd0655a6704188b88544ead69c19b0b63f3af2))
+* **cli:** warn when statement uses the witness or slsa-provenance type ([#51](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/51)) ([2468208](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/24682081d184d5a30447e8452c2ffd6eb1839233))
+* **exporters:** name the digest of the bundle in every document made from it ([#47](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/47)) ([ace401e](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/ace401e7af451eebae2c29002969ecb2c9e0933e))
+* **exporters:** take over the lock that a killed process left ([#31](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/31)) ([c2f9461](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/c2f9461416d5bcc5b0336a2a1f8a333b882b212d))
+
+
+### Fixed
+
+* **cli:** keep the exit code when nobody reads stderr ([#52](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/52)) ([053f189](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/053f189759877c0155c8b7bb5de9de0cea84d055))
+* **collector:** stop counting JSON files of other tools as evidence ([#53](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/53)) ([176bf77](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/176bf77650e1bc7e06373eb55031ebb552fe61e3))
+* **exporters:** render the reports and the OSCAL catalog from the bundle and the catalog alone ([#45](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/45)) ([e5f58fc](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/e5f58fc28752b15d87ba53765fecfa5a196513f6))
+* **normalizers:** record the reports of IaC scanners as iac_scan ([#54](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/54)) ([5fb9fe8](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/5fb9fe8d05503318c1850ae4086d134ccd09798f))
+* **parsers:** accept emoji in JSON inputs and file names that are not UTF-8 ([#44](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/44)) ([93ae90e](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/93ae90e6c19b87304912f1ddc90d0b3b60f7c830))
+* **parsers:** ignore an own statement that was signed as a whole file ([#57](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/issues/57)) ([769a5f2](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/commit/769a5f2f327e4a40465d917439bede5b65fe76ff))
+
 ## [4.3.6](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/compare/v4.3.5...v4.3.6) (2026-12-23)
 
 
