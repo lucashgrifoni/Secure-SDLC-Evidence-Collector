@@ -69,6 +69,17 @@ def test_missing_dependency_names_the_distribution_not_the_import() -> None:
     assert "'PyYAML'" in result.stderr
 
 
+def test_missing_dependency_prints_nothing_on_stdout_when_stderr_is_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stderr", None)
+
+    code = _preflight._report_missing_dependency("yaml", ModuleNotFoundError(), ["controls"])
+
+    assert code == EXIT_INPUT_ERROR
+    assert capsys.readouterr().out == ""
+
+
 def test_missing_dependency_keeps_the_ndjson_contract() -> None:
     result = _run_without("defusedxml", "--json-logs", "controls")
 

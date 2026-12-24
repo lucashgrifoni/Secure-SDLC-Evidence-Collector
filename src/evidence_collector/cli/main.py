@@ -33,6 +33,7 @@ with exit_on_missing_dependency():
     from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
     from evidence_collector.cli._logging import configure_logging, emit_event
     from evidence_collector.cli._state import console, is_json_logs, set_json_logs
+    from evidence_collector.cli._stderr import make_stderr_optional
     from evidence_collector.cli.commands import register_all
     from evidence_collector.cli.commands.doctor import doctor_checks as _doctor_checks
     from evidence_collector.parsers._common import ParseError, describe_failure
@@ -161,6 +162,7 @@ def _report_command_failure(exc: BaseException) -> None:
 def main() -> None:
     """Console-script entrypoint."""
     force_utf8_std_streams()
+    make_stderr_optional()
     set_json_logs("--json-logs" in sys.argv)
     # Print banner only when stdout is a TTY, to avoid polluting pipelines.
     if sys.stdout.isatty() and not is_json_logs():

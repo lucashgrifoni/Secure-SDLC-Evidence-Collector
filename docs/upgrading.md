@@ -132,6 +132,14 @@ the author is still `secure-sdlc-evidence-collector` and the `@id` does not chan
 The command now says on stderr that the author is the collector, and still exits
 `0`. In the JSON logs the text is in `warnings`.
 
+### Exit codes when nobody reads stderr
+
+A command whose stderr is closed, or is a pipe with no reader, now exits with its own
+code. Before, it could exit `120` or `1` instead, and `1` is the code of a
+`conditional` verdict. The text of a usage error with a closed stderr no longer goes
+to stdout. A stderr that goes to the null device, or to a file that can be written,
+was never affected.
+
 ## 4.3.6
 
 ### YAML inputs

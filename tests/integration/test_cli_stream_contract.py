@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -62,6 +63,49 @@ def test_verify_preserves_digest_match_and_drift(bundle_file: Path) -> None:
     assert _run("verify", str(bundle_file)).stdout.strip() == digest
     assert _run("verify", str(bundle_file), "--expected", digest.upper()).returncode == 0
     assert _run("verify", str(bundle_file), "--expected", "0" * 64).returncode == 2
+
+
+def _run_unread(how: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run a command when nobody can read its stderr."""
+    command = [sys.executable, "-m", "evidence_collector.cli.main", *args]
+    if how == "closed":
+        # What a shell gives with `2>&-`: a Python that starts with no stderr.
+        start = (
+            "import sys; sys.stderr = None; from evidence_collector.cli.main import main; main()"
+        )
+        command = [sys.executable, "-c", start, *args]
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        return subprocess.run(
+            command, stdout=subprocess.PIPE, stderr=writer, encoding="utf-8", check=False
+        )
+    finally:
+        os.close(writer)
+
+
+@pytest.mark.parametrize("how", ["no reader", "closed"])
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["verify", "BUNDLE"], 0),
+        (["verify", "BUNDLE", "--expected", "0" * 64], 2),
+        (["verify", "missing.json"], 3),
+        (["verify"], 3),
+        # A file name that is not UTF-8, as Python gives it on Linux.
+        (["verify", "BUNDLE", "x\udcffy"], 3),
+    ],
+    ids=["note", "verdict", "error", "usage error", "text that is not UTF-8"],
+)
+def test_a_stderr_that_nobody_reads_does_not_change_the_exit_code(
+    bundle_file: Path, how: str, args: list[str], expected: int
+) -> None:
+    command = [str(bundle_file) if arg == "BUNDLE" else arg for arg in args]
+
+    unread = _run_unread(how, *command)
+
+    assert unread.returncode == expected
+    assert unread.stdout == _run(*command).stdout
 
 
 def test_the_type_warning_of_statement_is_one_line_on_stderr(
