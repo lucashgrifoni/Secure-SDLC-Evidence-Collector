@@ -156,6 +156,20 @@ lose the control that it met. With `--strict-inputs`, such a file ends the run w
 exit `3`. For the scanners, give the SARIF report instead, and for Cypress the JUnit
 report. OSV, CycloneDX, SPDX and SARIF reports are read as before.
 
+### Reports of IaC scanners
+
+These reports are now `iac_scan`:
+
+- the `sast` report of a scanner that reads infrastructure code, in GitLab format. The
+  IaC scanning template of GitLab writes one with KICS, and `checkov -o gitlab_sast`
+  writes one too. They were `sast_scan`;
+- the SARIF of Snyk IaC, which was `sca_scan`;
+- the SARIF of TFLint, Kubescape, KubeLinter and Hadolint, which was `sast_scan`.
+
+A release that relied on one of these alone for SSDF-PW.7 or SSDF-PW.4 now shows that
+control as missing. Add a scanner of the source code or of the dependencies. The ids of
+the SARIF records start with `iac-`.
+
 ## 4.3.6
 
 ### YAML inputs

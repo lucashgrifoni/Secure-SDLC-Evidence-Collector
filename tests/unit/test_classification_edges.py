@@ -24,6 +24,13 @@ from evidence_collector.normalizers.engine import _classify_sarif
         ("Bandit", EvidenceType.SAST_SCAN),
         ("brakeman", EvidenceType.SAST_SCAN),
         ("Checkov", EvidenceType.IAC_SCAN),
+        ("Snyk IaC", EvidenceType.IAC_SCAN),
+        ("tflint", EvidenceType.IAC_SCAN),
+        ("tflint-errors", EvidenceType.IAC_SCAN),
+        ("kubescape", EvidenceType.IAC_SCAN),
+        ("kube-linter", EvidenceType.IAC_SCAN),
+        ("Hadolint", EvidenceType.IAC_SCAN),
+        ("Haskell Dockerfile Linter", EvidenceType.IAC_SCAN),
         ("ESLint", EvidenceType.SAST_SCAN),
     ],
 )

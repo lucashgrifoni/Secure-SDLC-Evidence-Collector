@@ -30,3 +30,32 @@ resource "aws_security_group" "web" {
   }
 }
 ```
+
+## GitLab report
+
+`gl-sast-report.json` was written by Checkov 3.4.6 on 2026-12-24 to stdout and saved
+under this name, content unchanged.
+
+```sh
+checkov -d iac-bad -o gitlab_sast --compact --skip-download --soft-fail
+```
+
+`scan.type` is `sast` and the scanner id is `checkov`. Its 11 findings have the
+severity `Unknown`.
+
+`iac-bad/main.tf`:
+
+```hcl
+resource "aws_s3_bucket" "b" {
+  bucket = "demo"
+  acl    = "public-read"
+}
+resource "aws_security_group" "s" {
+  ingress {
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+```

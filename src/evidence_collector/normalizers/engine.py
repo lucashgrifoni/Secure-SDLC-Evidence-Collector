@@ -10,9 +10,9 @@ Heuristics for evidence classification:
   as `sast_scan`. SARIF produced by Gitleaks, Trufflehog, or similar tools
   is classified as `secrets_scan`. SARIF produced by Trivy/Grype/Snyk
   (dependencies) is classified as `sca_scan`. SARIF produced by Checkov,
-  KICS, tfsec (driver name `defsec`) or Terrascan is classified as
-  `iac_scan`. When the tool is unknown, the caller can override via
-  `evidence_type_override`.
+  KICS, tfsec (driver name `defsec`), Terrascan, Snyk IaC, TFLint, Kubescape,
+  KubeLinter or Hadolint is classified as `iac_scan`. When the tool is unknown,
+  the caller can override via `evidence_type_override`.
 """
 
 from __future__ import annotations
@@ -86,7 +86,8 @@ _SAST_TOOLS: frozenset[str] = frozenset(
 # Infrastructure-as-code scanners. Checkov sat in the SAST set, so a
 # Terraform-only scan met the SAST control at high classification confidence.
 # "defsec" is the driver name tfsec writes (v1.28.14), after the library
-# that formats its SARIF.
+# that formats its SARIF. Hadolint has written both of its names. The set is
+# asked before _SCA_TOOLS, whose "snyk" matches "Snyk IaC" too.
 _IAC_TOOLS: frozenset[str] = frozenset(
     {
         "checkov",
@@ -94,6 +95,12 @@ _IAC_TOOLS: frozenset[str] = frozenset(
         "tfsec",
         "defsec",
         "terrascan",
+        "snyk-iac",
+        "tflint",
+        "kubescape",
+        "kube-linter",
+        "hadolint",
+        "haskell-dockerfile-linter",
     }
 )
 _SCA_TOOLS: frozenset[str] = frozenset(
@@ -1926,7 +1933,11 @@ def normalize_gitlab_security_report(
     report names one.
     """
     evidence_type, source_kind = _GITLAB_SCAN_TYPES[parsed.scan_type]
-    on_commit = evidence_type in {EvidenceType.SAST_SCAN, EvidenceType.SECRETS_SCAN}
+    # The schema has no type for this scan: the IaC template of GitLab runs KICS, and
+    # its report is of type `sast`.
+    if parsed.scan_type == "sast" and _driver_matches(parsed.scanner_id, _IAC_TOOLS):
+        evidence_type, source_kind = EvidenceType.IAC_SCAN, "iac"
+    on_commit = parsed.scan_type in {"sast", "secret_detection"}
     metadata: dict[str, Any] = {
         "gitlab_report_version": parsed.report_version,
         "gitlab_scan_type": parsed.scan_type,
