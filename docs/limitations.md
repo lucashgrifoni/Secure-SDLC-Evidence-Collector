@@ -341,13 +341,13 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   gives the reason. A VEX that lists the affected components, or a CBOM that lists
   libraries, looks like an SBOM, and counts as one.
 - An attested SBOM is not found in these files:
-  - the `attestations[]` response of a registry or of the GitHub API (see 7c), and
-    the output of `gh attestation verify --format json`. The file that
-    `gh attestation download` writes is read.
-  - the bundle with a `base64Signature` that `cosign attest-blob --bundle` writes
-    up to cosign 2. With `--new-bundle-format` its bundle is read.
-  - a file whose name does not end in `.json` or `.jsonl`, such as `.sigstore`.
-  - an attestation of an SBOM in SPDX tag-value or CycloneDX XML.
+    - the `attestations[]` response of a registry or of the GitHub API (see 7c), and
+      the output of `gh attestation verify --format json`. The file that
+      `gh attestation download` writes is read.
+    - the bundle with a `base64Signature` that `cosign attest-blob --bundle` writes
+      up to cosign 2. With `--new-bundle-format` its bundle is read.
+    - a file whose name does not end in `.json` or `.jsonl`, such as `.sigstore`.
+    - an attestation of an SBOM in SPDX tag-value or CycloneDX XML.
 - A Statement this tool wrote is never evidence, whatever its predicate and
   whatever envelope it comes in, even when a signer put the whole file inside
   another Statement. It carries the bundle or the verdict of a release, which
