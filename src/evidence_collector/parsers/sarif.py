@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -102,59 +103,70 @@ def _dict_list(value: Any) -> list[dict[str, Any]]:
     return [item if isinstance(item, dict) else {} for item in value]
 
 
-def _by_guid(items: list[dict[str, Any]], guid: Any) -> dict[str, Any] | None:
-    """Return the one item whose ``guid`` is ``guid``, or ``None``.
-
-    GUID hex digits match in either case (SARIF 2.1.0 section 3.5.3). A guid
-    that no item or more than one item carries resolves nothing.
-    """
-    if not isinstance(guid, str):
-        return None
-    wanted = guid.lower()
-    matches = [
-        item
-        for item in items
-        if isinstance(item.get("guid"), str) and item["guid"].lower() == wanted
-    ]
-    return matches[0] if len(matches) == 1 else None
+def _guid(item: dict[str, Any]) -> str | None:
+    """The ``guid`` of ``item``. Its hex digits match in either case (SARIF 2.1.0 section 3.5.3)."""
+    guid = item.get("guid")
+    return guid.lower() if isinstance(guid, str) else None
 
 
-def _resolve_rule(
-    result: dict[str, Any], driver: dict[str, Any], extensions: list[dict[str, Any]]
-) -> dict[str, Any] | None:
-    """Return the rule descriptor ``result`` references, or ``None``."""
-    reference = result.get("rule")
-    reference = reference if isinstance(reference, dict) else {}
-    component: dict[str, Any] | None = driver
-    tool_component = reference.get("toolComponent")
-    if isinstance(tool_component, dict):
-        index = _valid_index(tool_component.get("index"), len(extensions))
-        by_guid = _by_guid([driver, *extensions], tool_component.get("guid"))
-        name = tool_component.get("name")
+def _unique[T](named: Iterable[tuple[Any, T]]) -> dict[Any, T | None]:
+    """Each item by its name, or ``None`` for a name that more than one item has."""
+    found: dict[Any, T | None] = {}
+    for name, item in named:
+        if isinstance(name, str):
+            found[name] = None if name in found else item
+    return found
+
+
+class _Component:
+    """The rules of the driver or of one extension, by position, guid and id."""
+
+    def __init__(self, component: dict[str, Any]) -> None:
+        self.rules = _dict_list(component.get("rules"))
+        self.by_guid = _unique((_guid(rule), rule) for rule in self.rules)
+        # Ids need not be unique (section 3.52.5): the first rule with an id is the one found.
+        with_id = [rule for rule in self.rules if isinstance(rule.get("id"), str)]
+        self.by_id = {rule["id"]: rule for rule in reversed(with_id)}
+
+
+class _Rules:
+    """The rules of one run. They are read once, because each result asks for its own."""
+
+    def __init__(self, driver: dict[str, Any], extensions: list[dict[str, Any]]) -> None:
+        tools = [driver, *extensions]
+        components = [_Component(tool) for tool in tools]
+        self._driver, *self._extensions = components
+        self._by_guid = _unique(zip(map(_guid, tools), components, strict=True))
+        self._by_name = _unique(zip((tool.get("name") for tool in tools), components, strict=True))
+
+    def of(self, result: dict[str, Any]) -> dict[str, Any] | None:
+        """Return the rule descriptor ``result`` references, or ``None``."""
+        reference = result.get("rule")
+        reference = reference if isinstance(reference, dict) else {}
+        component = self._component_of(reference)
+        if component is None:
+            return None
+        index = _valid_index(reference.get("index", result.get("ruleIndex")), len(component.rules))
         if index is not None:
-            component = extensions[index]
-        elif by_guid is not None:
-            component = by_guid
-        elif isinstance(name, str):
-            named = [c for c in [driver, *extensions] if c.get("name") == name]
-            component = named[0] if len(named) == 1 else None
-        else:
-            component = None
-    if component is None:
-        return None
-    rules = _dict_list(component.get("rules"))
-    index = _valid_index(reference.get("index", result.get("ruleIndex")), len(rules))
-    if index is not None:
-        return rules[index]
-    by_guid = _by_guid(rules, reference.get("guid"))
-    if by_guid is not None:
-        return by_guid
-    rule_id = reference.get("id", result.get("ruleId"))
-    if isinstance(rule_id, str):
-        for rule in rules:
-            if rule.get("id") == rule_id:
-                return rule
-    return None
+            return component.rules[index]
+        by_guid = component.by_guid.get(_guid(reference))
+        if by_guid is not None:
+            return by_guid
+        rule_id = reference.get("id", result.get("ruleId"))
+        return component.by_id.get(rule_id) if isinstance(rule_id, str) else None
+
+    def _component_of(self, reference: dict[str, Any]) -> _Component | None:
+        tool_component = reference.get("toolComponent")
+        if not isinstance(tool_component, dict):
+            return self._driver
+        index = _valid_index(tool_component.get("index"), len(self._extensions))
+        if index is not None:
+            return self._extensions[index]
+        by_guid = self._by_guid.get(_guid(tool_component))
+        if by_guid is not None:
+            return by_guid
+        name = tool_component.get("name")
+        return self._by_name.get(name) if isinstance(name, str) else None
 
 
 def _security_severity_bucket(rule: dict[str, Any] | None) -> str | None:
@@ -178,15 +190,13 @@ def _security_severity_bucket(rule: dict[str, Any] | None) -> str | None:
     return "low" if score > 0.0 else "info"
 
 
-def _severity_bucket(
-    result: dict[str, Any], driver: dict[str, Any], extensions: list[dict[str, Any]]
-) -> str:
+def _severity_bucket(result: dict[str, Any], rules: _Rules) -> str:
     """Severity bucket of one result, from its effective SARIF level."""
     level = result.get("level")
     kind = result.get("kind")
     if isinstance(kind, str) and kind in _NON_FAIL_KINDS:
         return _normalize_severity(level if isinstance(level, str) else "none")
-    rule = _resolve_rule(result, driver, extensions)
+    rule = rules.of(result)
     if not isinstance(level, str):
         configuration = rule.get("defaultConfiguration") if rule is not None else None
         default = configuration.get("level") if isinstance(configuration, dict) else None
@@ -270,6 +280,7 @@ def parse_sarifs(path: str | Path) -> list[ParsedSarif]:
         tool_name = str(driver.get("name") or "unknown-sarif-tool")
         tool_version_raw = driver.get("version") or driver.get("semanticVersion")
         extensions = _dict_list(tool.get("extensions")) if isinstance(tool, dict) else []
+        rules = _Rules(driver, extensions)
         execution_failed, tool_error_count = _invocation_signals(run)
 
         findings_count: dict[str, int] = {
@@ -294,7 +305,7 @@ def parse_sarifs(path: str | Path) -> list[ParsedSarif]:
             total += 1
             if not _reports_no_problem(result):
                 problems += 1
-            findings_count[_severity_bucket(result, driver, extensions)] += 1
+            findings_count[_severity_bucket(result, rules)] += 1
             level = result.get("level")
             if isinstance(level, str) and level.lower() not in _SEVERITY_MAP:
                 invalid_levels += 1

@@ -147,7 +147,7 @@ def parse_gitlab_security_report(path: str | Path) -> ParsedGitLabSecurityReport
     analyzer = _section(scan, "analyzer")
     scanner = _section(scan, "scanner")
     findings_count: dict[str, int] = {}
-    cve_ids: list[str] = []
+    cve_ids: dict[str, None] = {}
     image: str | None = None
     skipped_entries = 0
     for vulnerability in data["vulnerabilities"]:
@@ -156,9 +156,7 @@ def parse_gitlab_security_report(path: str | Path) -> ParsedGitLabSecurityReport
             continue
         bucket = _bucket(vulnerability.get("severity"))
         findings_count[bucket] = findings_count.get(bucket, 0) + 1
-        for cve_id in _cve_ids(vulnerability):
-            if cve_id not in cve_ids:
-                cve_ids.append(cve_id)
+        cve_ids.update(dict.fromkeys(_cve_ids(vulnerability)))
         image = image or _image(vulnerability)
 
     analyzer_id = _optional_str(analyzer.get("id"))
@@ -172,7 +170,7 @@ def parse_gitlab_security_report(path: str | Path) -> ParsedGitLabSecurityReport
         scanner_id=_optional_str(scanner.get("id")) or analyzer_id or "gitlab-analyzer",
         scanner_version=_optional_str(scanner.get("version")),
         findings_count=findings_count,
-        cve_ids=cve_ids,
+        cve_ids=list(cve_ids),
         image=image,
         skipped_entries=skipped_entries,
     )

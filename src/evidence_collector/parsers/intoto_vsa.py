@@ -109,20 +109,18 @@ def _source_refs(data: dict[str, Any]) -> list[str]:
     The verified branches/tags of a source VSA live as annotations on each
     subject. Order is preserved and duplicates across subjects are dropped.
     """
-    refs: list[str] = []
+    refs: dict[str, None] = {}
     subjects = data.get("subject")
     if not isinstance(subjects, list):
-        return refs
+        return []
     for entry in subjects:
         if not isinstance(entry, dict):
             continue
         annotations = entry.get("annotations")
         if not isinstance(annotations, dict):
             continue
-        for ref in _string_list(annotations.get("sourceRefs")):
-            if ref not in refs:
-                refs.append(ref)
-    return refs
+        refs.update(dict.fromkeys(_string_list(annotations.get("sourceRefs"))))
+    return list(refs)
 
 
 def _string_list(value: Any) -> list[str]:
