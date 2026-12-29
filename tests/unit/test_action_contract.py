@@ -572,6 +572,17 @@ def test_a_module_planted_in_the_workspace_cannot_forge_the_outputs(
     assert run.code == 2
 
 
+@pytest.mark.parametrize("value", ["184", "auto", ""])
+def test_the_pull_request_input_reaches_the_collector(
+    collect_step: dict[str, Any], tmp_path: Path, value: str
+) -> None:
+    run = _run_collect_step(collect_step, tmp_path, cli="exit 3", env={"PULL_REQUEST": value})
+
+    _, option, rest = " ".join(run.cli_args).partition("--pull-request")
+    assert bool(option) == bool(value)
+    assert rest.split()[:1] == ([value] if value else [])
+
+
 # --- GITHUB_TOKEN scope (SEC-06, PIP-12) ------------------------------------
 
 

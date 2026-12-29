@@ -197,6 +197,10 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   evidence when you make the release.
 - A change request blocks the review whoever made it. A maintainer can
   dismiss it on GitHub.
+- `--pull-request auto` reads the one merged pull request that GitHub lists
+  for the release commit. It says nothing about the other changes of the
+  release. Open pull requests are left out, because anyone can open one with
+  that commit, and in a fork so are those of the parent repository.
 - The rules of a protected branch and CODEOWNERS are not checked. The
   required count is the number of still-requested reviewers, with a floor
   of one.

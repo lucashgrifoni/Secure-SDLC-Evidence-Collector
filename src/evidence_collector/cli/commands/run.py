@@ -108,10 +108,14 @@ def register(app: typer.Typer) -> None:
             ),
         ] = None,
         pull_request: Annotated[
-            int | None,
+            str | None,
             typer.Option(
                 "--pull-request",
-                help="GitHub PR number to pull code-review evidence from",
+                metavar="NUMBER|auto",
+                help=(
+                    "GitHub pull request to read the code review from: its number, or "
+                    "'auto' for the one that was merged with --commit-sha"
+                ),
             ),
         ] = None,
         workflow_run: Annotated[
@@ -208,6 +212,7 @@ def register(app: typer.Typer) -> None:
                 f"--profile must be one of {sorted(p.value for p in ReleaseProfile)}; "
                 f"got '{profile}'."
             )
+        pull_number = _pull_request_number(pull_request)
         app_ = build_application(application, repository, environment, owner_team)
         release = build_release(
             release_id, commit_sha, branch, pipeline_run_id, build_id, artifact_digest, tag
@@ -263,8 +268,10 @@ def register(app: typer.Typer) -> None:
         if pull_request is not None or workflow_run is not None:
             config = GitHubCollectorConfig.from_env(repository=repository)
             with GitHubCollector(config=config, release=release) as gh:
-                if pull_request is not None:
-                    extra_evidence.append(gh.collect_pull_request(pull_request))
+                if pull_request == "auto":
+                    pull_number = gh.find_merged_pull_request()
+                if pull_number is not None:
+                    extra_evidence.append(gh.collect_pull_request(pull_number))
                 if workflow_run is not None:
                     extra_evidence.append(gh.collect_workflow_run(workflow_run))
 
@@ -299,6 +306,18 @@ def register(app: typer.Typer) -> None:
             _render_warnings(result, artifact_root)
 
         raise typer.Exit(code=exit_code)
+
+
+def _pull_request_number(value: str | None) -> int | None:
+    """Return the number in ``--pull-request``; with ``auto`` only GitHub knows it."""
+    if value is None or value == "auto":
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        raise typer.BadParameter(
+            f"--pull-request must be a number or 'auto'; got '{value}'."
+        ) from None
 
 
 def _render_warnings(result: BundleBuildResult, artifact_root: Path | None) -> None:

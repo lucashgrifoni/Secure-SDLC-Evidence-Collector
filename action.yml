@@ -59,7 +59,9 @@ inputs:
     required: false
     default: "attestations"
   pull-request:
-    description: "GitHub PR number to attach code-review evidence from"
+    description: >-
+      GitHub pull request to attach code-review evidence from: its number, or
+      `auto` for the one that was merged with `commit-sha`.
     required: false
     default: ""
   workflow-run:

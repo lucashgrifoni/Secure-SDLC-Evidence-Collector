@@ -289,6 +289,13 @@ now. Up to 4.3.6 it counted the approval of any account.
 
 A review with enough approvals by accounts that can write has the same record as before.
 
+### The pull request of a tag
+
+`--pull-request`, and the `pull-request` input of the GitHub Action, also take `auto`. It
+reads the pull request that was merged with the release commit, so a job that runs on a
+tag needs no number. When GitHub lists none, or more than one, no code review is recorded
+and a warning says so. A number works as before.
+
 ## 4.3.6
 
 ### YAML inputs

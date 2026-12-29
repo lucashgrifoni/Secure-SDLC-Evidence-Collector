@@ -53,7 +53,7 @@ Code review, release approval, rollback plan and artifact signature come from
 attestation files. Start from the templates in
 [`examples/attestations/`](https://github.com/lucashgrifoni/Secure-SDLC-Evidence-Collector/tree/main/examples/attestations)
 and pass their directory with `--attestations-dir`. For code review on GitHub,
-`--pull-request <number>` reads the approvals instead.
+`--pull-request` with a number or `auto` reads the approvals instead.
 
 If you copied the templates and the verdict is still `not_ready`, look at
 their `status`. Every template ships with `status: unknown`, which satisfies
@@ -176,7 +176,7 @@ Exit `3` means no verdict was computed. The messages seen most often:
 - a pull request or a workflow run that GitHub did not return:
 
   ```text
-  pull request 184 of acme/payments-api could not be read: GitHub answered 404 Not Found: check the number and the repository; a private one needs a GITHUB_TOKEN that can read it
+  pull request 184 of acme/payments-api could not be read: GitHub answered 404 Not Found: check that it exists; a private repository needs a GITHUB_TOKEN that can read it
   ```
 
 - a token that was cut or pasted with a line break in it:

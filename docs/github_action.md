@@ -59,7 +59,8 @@ jobs:
           # No `pull-request:` here: a tag push carries no PR number
           # (`github.event.number` is empty outside `pull_request` events),
           # so ORG-CODE-REVIEW has to come from a `code_review` attestation
-          # in `attestations/`. See "Collecting PR evidence" below.
+          # in `attestations/`. From 4.4.0 on, `pull-request: auto` finds
+          # the PR of the tag. See "Collecting PR evidence" below.
           fail-on: not_ready
 
       - name: Upload bundle
@@ -90,7 +91,7 @@ failure visible; `fail-on: conditional` is the stricter alternative.
 Expect the first runs to end `not_ready`. The default catalog has five
 critical controls, and four of them (code review, release approval, rollback
 plan and artifact signature) are satisfied only by attestations you write,
-or for code review by `pull-request:` on a pull request. Until they exist the
+or for code review by the `pull-request` input. Until they exist the
 collector exits `2` and the job fails.
 
 To see the report before enforcing anything, run the action in observe mode
@@ -121,9 +122,8 @@ or `fail-on: conditional` on the release trigger.
 
 ### Collecting PR evidence
 
-The PR approval collector needs a pull request number, and only
-`pull_request` events provide one in `github.event.number`. Run the action on
-pull requests to collect it:
+The PR approval collector needs a pull request. On a `pull_request` event its
+number is in `github.event.number`:
 
 ```yaml
 on:
@@ -138,8 +138,16 @@ on:
           pull-request: ${{ github.event.number }}
 ```
 
-On a tag push, either look the merged PR number up yourself and pass it, or
-record the review in a `code_review` attestation.
+A tag push has no number. With `pull-request: auto`, which needs collector 4.4.0
+or later, the action reads the pull request that was merged with `commit-sha`.
+
+When GitHub lists no such pull request, or more than one, no code review is
+recorded and the log has a warning. Some seconds after a merge the list can still
+be empty, so run the job again then. After a direct push, pass the number of the
+pull request, or record the review in a `code_review` attestation.
+
+The commit of a `pull_request` event is a test merge, and `auto` finds nothing for
+it. A workflow with both triggers can pass `${{ github.event.number || 'auto' }}`.
 
 An approval counts when it was given on the last commit of the pull request by an
 account that can write to the repository.
@@ -159,7 +167,7 @@ account that can write to the repository.
 | `environment` | no | `production` | |
 | `artifacts-dir` | no | `artifacts` | Walked recursively. A directory that does not exist is skipped with a notice (the default value) or a warning (any other value) that names it |
 | `attestations-dir` | no | `attestations` | YAML or JSON. Skipped the same way as `artifacts-dir` when missing |
-| `pull-request` | no | — | Enables PR approval collector. An empty value is ignored, so `${{ github.event.number }}` only works on `pull_request` events |
+| `pull-request` | no | — | Enables PR approval collector: a number, or `auto` for the PR that was merged with `commit-sha`. An empty value is ignored, so `${{ github.event.number }}` only works on `pull_request` events |
 | `workflow-run` | no | — | Enables workflow metadata collector. Only a run that concluded with `success` satisfies a control; the run executing the action is still in progress, so `${{ github.run_id }}` from the same job never does. Pass a finished run |
 | `exceptions-dir` | no | — | Directory with waiver (exception) files |
 | `catalog` | no | — | Your own controls YAML, **or** the bare name of a bundled catalog |

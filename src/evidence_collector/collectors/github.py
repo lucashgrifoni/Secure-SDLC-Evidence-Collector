@@ -128,6 +128,40 @@ class GitHubCollector:
         except ValueError as exc:
             raise CodeHostError(f"{wanted}: the answer is not JSON") from exc
 
+    def find_merged_pull_request(self) -> int | None:
+        """Return the number of the one pull request that was merged with the release commit.
+
+        None, with a warning, when GitHub lists none or more than one. An open pull request
+        does not count, because anyone can open one that has the commit. One of another
+        repository does not either: in a fork, GitHub lists those of the parent too.
+        """
+        repository, commit = self._config.repository, self._release.commit_sha
+        with self._reading(f"the pull requests of commit {commit}"):
+            pulls = get_all_pages(self._client, f"/repos/{repository}/commits/{commit}/pulls")
+        merged = [
+            int(pull["number"])
+            for pull in pulls
+            if pull["merged_at"] and pull["base"]["repo"]["full_name"].lower() == repository.lower()
+        ]
+        if len(merged) == 1:
+            return merged[0]
+        found = ", ".join(f"#{number}" for number in merged) or "none"
+        advice = (
+            "Give the number of the one to read."
+            if merged
+            else "If it was merged a moment ago, run this again. "
+            "Otherwise give its number, or record the review in an attestation."
+        )
+        logger.warning(
+            "No code review was read: one merged pull request of %s was expected, and GitHub "
+            "lists %s for commit %s. %s",
+            repository,
+            found,
+            commit,
+            advice,
+        )
+        return None
+
     def collect_pull_request(self, pull_number: int) -> NormalizedEvidence:
         owner_repo = self._config.repository
         with self._reading(f"pull request {pull_number}"):
@@ -216,7 +250,7 @@ class GitHubCollector:
 _ADVICE = {
     301: "the repository was renamed or moved, give its new name",
     401: "the token in GITHUB_TOKEN is not accepted",
-    404: "check the number and the repository; a private one needs a GITHUB_TOKEN that can read it",
+    404: "check that it exists; a private repository needs a GITHUB_TOKEN that can read it",
 }
 
 
