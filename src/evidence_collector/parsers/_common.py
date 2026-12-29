@@ -188,7 +188,7 @@ def parse_json(text: str, path: Path) -> Any:
         raise ParseError(f"Invalid JSON value in {path}: {exc}") from exc
 
 
-def _json_object(content: bytes, path: Path) -> dict[str, Any]:
+def json_object(content: bytes, path: Path) -> dict[str, Any]:
     data = parse_json(decode_text(content, path), path)
     if not isinstance(data, dict):
         raise ParseError(f"Expected top-level JSON object in {path}, got {type(data).__name__}")
@@ -196,7 +196,7 @@ def _json_object(content: bytes, path: Path) -> dict[str, Any]:
 
 
 def load_json(path: Path) -> dict[str, Any]:
-    return _json_object(path.read_bytes(), path)
+    return json_object(path.read_bytes(), path)
 
 
 def read_json_artifact(
@@ -204,7 +204,14 @@ def read_json_artifact(
 ) -> tuple[ParsedArtifact, dict[str, Any]]:
     """Read an evidence file that holds one JSON object."""
     artifact, content = read_artifact(path, content_type)
-    return artifact, _json_object(content, artifact.path)
+    return artifact, json_object(content, artifact.path)
+
+
+def dict_list(value: Any) -> list[dict[str, Any]]:
+    """``value`` when it is a list, with an empty object for each item that is not one."""
+    if not isinstance(value, list):
+        return []
+    return [item if isinstance(item, dict) else {} for item in value]
 
 
 @dataclass(frozen=True)

@@ -44,6 +44,7 @@ _BUNDLE_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("statement",),
     ("enrich",),
     ("compare",),
+    ("pack",),
 )
 
 

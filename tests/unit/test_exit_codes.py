@@ -155,7 +155,7 @@ def test_usage_errors_exit_with_the_input_error_code(label: str, argv: list[str]
 
 def test_a_directory_where_a_bundle_is_expected_is_an_input_error(tmp_path: Path) -> None:
     """`verify <dir>` is a bad input, not a `not_ready` release."""
-    for command in ("verify", "vex", "statement", "guac", "enrich"):
+    for command in ("verify", "vex", "statement", "guac", "enrich", "pack"):
         assert _run_cli(command, str(tmp_path)) == EXIT_INPUT_ERROR, command
 
 

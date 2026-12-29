@@ -99,13 +99,28 @@ def test_the_terminal_names_each_file(cli: Cli, release: Path) -> None:
     changed.write_bytes(b"{}")
     code, out, _ = cli("verify", bundle, *options)
     assert code == 2
-    assert f"changed · artifacts/{changed.name}: the file is not the one" in out
+    assert f"mismatch · artifacts/{changed.name}: the file is not the one" in out
     assert "artifacts: match" not in out
 
     _edit(release, None)
     code, out, _ = cli("verify", bundle, *options)
     assert code == 3
     assert out.count("names no file with a SHA-256") == 13
+
+
+@pytest.mark.integration
+def test_a_script_reads_whole_digests_on_a_narrow_terminal(
+    cli: Cli, release: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = release / "out" / "bundle.json"
+    monkeypatch.setenv("COLUMNS", "40")
+    digest = json.loads(cli("--json-logs", "verify", bundle)[1])["sha256"]
+
+    assert cli("verify", bundle)[1].splitlines() == [digest]
+    assert cli("verify", bundle, "--expected", digest)[1].splitlines() == [f"match · {digest}"]
+    assert cli("verify", bundle, "--expected", "0" * 64)[1].splitlines() == [
+        f"drift · actual={digest} · expected={'0' * 64}"
+    ]
 
 
 @pytest.mark.integration

@@ -105,6 +105,23 @@ def test_an_artifact_that_is_not_the_one_collected_lowers_the_verdict(
     assert _evaluate(cli, release, *_verify(release), "--fail-on=conditional")[0] == 1
 
 
+def test_two_files_with_one_path_lower_the_verdict(cli: Cli, release: Path) -> None:
+    """The evidence of two jobs can have one path for two files, and only one is there."""
+    records = _records(release)
+    raw = {**records[0]["raw"], "integrity_hash": f"sha256:{'0' * 64}"}
+    records.append({**records[0], "evidence_id": "EVD-OF-ANOTHER-JOB", "raw": raw})
+    (release / "evidence.json").write_text(json.dumps({"evidence": records}), encoding="utf-8")
+
+    _, bundle, _ = _evaluate(cli, release, *_verify(release))
+
+    assert bundle["summary"]["release_status"] == "conditional"
+    [error] = _errors(bundle)
+    assert error["path"] == raw["artifact_path"]
+    assert error["reason"].startswith("the evidence has two different files with this path")
+    # The error explains the verdict, so the bundle does not contradict itself.
+    assert cli("verify", release / "out" / "bundle.json", "--consistency")[0] == 0
+
+
 def test_a_failed_record_stays_when_its_artifact_is_gone(cli: Cli, release: Path) -> None:
     """Deleting the report of a failed scan must not remove the failure."""
     records = _records(release)

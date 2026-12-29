@@ -23,7 +23,7 @@ from typing import Annotated, Any
 
 import typer
 
-from evidence_collector.application.artifact_check import check_artifacts, is_changed
+from evidence_collector.application.artifact_check import check_artifacts, is_mismatch
 from evidence_collector.application.consistency import find_inconsistencies
 from evidence_collector.application.integrity import structural_sha256
 from evidence_collector.cli._bundle_io import load_bundle_or_exit, read_bundle_or_exit
@@ -55,7 +55,7 @@ class _Artifacts:
     not_checked: list[str]
 
     def exit_code(self) -> int:
-        if any(map(is_changed, self.errors)):
+        if any(map(is_mismatch, self.errors)):
             return 2
         nothing_compared = len(self.not_checked) == self.evidence_count
         return EXIT_INPUT_ERROR if self.errors or nothing_compared else 0
@@ -212,7 +212,7 @@ def register(app: typer.Typer) -> None:
             if is_json_logs():
                 emit_event("verify_computed", bundle=str(bundle_path), sha256=actual, **fields)
             else:
-                console.print(actual)
+                console.print(actual, soft_wrap=True)
                 checks.print()
             raise typer.Exit(code=checks.exit_code())
 
@@ -228,10 +228,11 @@ def register(app: typer.Typer) -> None:
             )
         else:
             if match:
-                console.print(f"[status.ok]match[/status.ok] · {actual}")
+                console.print(f"[status.ok]match[/status.ok] · {actual}", soft_wrap=True)
             else:
                 console.print(
-                    f"[status.bad]drift[/status.bad] · actual={actual} · expected={expected_norm}"
+                    f"[status.bad]drift[/status.bad] · actual={actual} · expected={expected_norm}",
+                    soft_wrap=True,
                 )
 
             checks.print()
@@ -277,7 +278,7 @@ def _print_artifacts(artifacts: _Artifacts) -> None:
             soft_wrap=True,
         )
     for error in artifacts.errors:
-        style, state = ("bad", "changed") if is_changed(error) else ("warn", "not compared")
+        style, state = ("bad", "mismatch") if is_mismatch(error) else ("warn", "not compared")
         console.print(
             f"[status.{style}]{state}[/status.{style}] · {escape(error.path)}: "
             f"{escape(error.reason)}",
@@ -307,10 +308,5 @@ def _describe(check: ReportCheck) -> str:
     if check.state is ReportState.MATCH:
         return "[status.ok]match[/status.ok]"
     if check.state is ReportState.MISMATCH:
-        return "[status.bad]mismatch[/status.bad] · this bundle does not render it"
-    reason = (
-        f"version {check.version} wrote it; run verify --reports with that version"
-        if check.version
-        else "it names no collector version, so 4.3 or older wrote it, or someone changed it"
-    )
-    return f"[status.warn]not compared[/status.warn] · {reason}"
+        return f"[status.bad]mismatch[/status.bad] · {check.reason}"
+    return f"[status.warn]not compared[/status.warn] · {check.reason}"

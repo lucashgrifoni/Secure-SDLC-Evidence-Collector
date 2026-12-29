@@ -21,6 +21,7 @@ sdlc-evidence verify BUNDLE_PATH     # print a bundle's structural SHA-256; with
 sdlc-evidence verify BUNDLE_PATH --reports  # also check the report.md and summary.html next to it
 sdlc-evidence verify BUNDLE_PATH --consistency  # also check that the verdict follows from the evaluations
 sdlc-evidence verify BUNDLE_PATH --artifact-root DIR  # also check the files the evidence was collected from
+sdlc-evidence pack BUNDLE_PATH [-o PATH]   # one tar with a bundle, its reports and the files its evidence came from
 sdlc-evidence enrich BUNDLE_PATH     # attach EPSS + CISA KEV intelligence; re-applies a recorded --risk-mode
 sdlc-evidence vex BUNDLE_PATH        # emit an OpenVEX document from a bundle
 sdlc-evidence statement BUNDLE_PATH  # wrap a bundle as an in-toto Statement v1
@@ -184,6 +185,12 @@ the same digest. A record that is in two files is kept once, and so is a
 collection error. Two different records with one evidence id exit `3`, because
 the bundle could not say which one it means.
 
+A record has the path of its file and not the job that it came from. When two jobs
+collect a file with the same path, such as `reports/junit.xml`, `pack` and
+`--artifact-root` report a mismatch, because they find one file where the evidence
+has two. Give each one a path of its own before `collect`, such as
+`reports/py312/junit.xml`.
+
 Every other command reports a verdict but never encodes it in the exit status —
 `compare`, `controls`, `plugins`, `schema`, `oscal` and `doctor` exit `0` on
 success regardless of the release status, and `compare` in particular does
@@ -208,7 +215,7 @@ them, on every command, with a single-line explanation (`sdlc-evidence
 |---|---|---|
 | `0` | `ready`, or a command that does not gate | everywhere |
 | `1` | `conditional`; for `doctor`, a failed required check (see above) | `run`, `evaluate`, `bundle` (subject to `--fail-on`), `doctor` |
-| `2` | `not_ready`; for `verify`, a digest, a report or an artifact that does not match, or a bundle that contradicts itself | `run`, `evaluate`, `bundle`, and `verify` with `--expected`, `--reports`, `--consistency` or `--artifact-root` |
+| `2` | `not_ready`; for `verify`, a digest, a report or an artifact that does not match, or a bundle that contradicts itself; for `pack`, a file or a report that does not match | `run`, `evaluate`, `bundle`, `pack`, and `verify` with `--expected`, `--reports`, `--consistency` or `--artifact-root` |
 | `3` | the command could not run: bad input, unreadable file, failed validation | every command |
 
 A wrapper can therefore branch on the code alone. Outside `doctor`, `1` means
@@ -217,7 +224,8 @@ this as a verdict".
 
 An output that would replace a file the command read exits `3` too, and the
 file stays as it was. That covers the bundle given to `vex`, `sarif`,
-`statement`, `guac` and `oscal`, the catalog given to `oscal`, and every file
+`statement`, `guac` and `oscal`, the catalog given to `oscal`, every file that
+`pack` reads, and every file
 in an input directory that gave `run`, `collect` or `evaluate` evidence or a
 waiver. `enrich` writes its bundle in place, and `evaluate` can write over the
 `--evidence` file, because the bundle carries the same evidence. An earlier
@@ -393,6 +401,107 @@ AI evidence: `model_card`, `prompt_injection_test_result`, `ai_safety_eval`,
 The authoritative list is `EvidenceType` in
 `src/evidence_collector/domain/enums.py`, mirrored in the published
 [`evidence-bundle.schema.json`](evidence-bundle.schema.json).
+
+## Keeping the files with the bundle (`pack`)
+
+A bundle has the SHA-256 of each file that its evidence came from, but not the file.
+CI artifacts expire, and after that nobody can check the hashes. `pack` writes one
+tar with the bundle, the reports next to it and those files:
+
+```sh
+sdlc-evidence pack output/bundle.json --artifact-root . -o release-evidence.tar
+```
+
+It prints the SHA-256 of the archive, and the rest goes to stderr. Give
+`--artifact-root` the directory that you gave to `run` or `collect`. The default is
+the current directory. The same bundle and files give the same archive, byte for
+byte. It is not compressed.
+
+```text
+release-evidence/
+  bundle.json
+  report.md, summary.html   when they are next to the bundle
+  raw/<path>                each file, under the path that the bundle has for it
+  pack.json                 the digest of the bundle, and the files left out
+  SHA256SUMS                the SHA-256 of every other file
+```
+
+`pack` compares the files with the bundle first. A file that changed, or a report
+that belongs to another bundle, exits `2`. A file that is missing, or that changes
+while the archive is written, exits `3`. So does an absolute path, one outside
+`--artifact-root`, one with a backslash or a control character, or one that is not in
+its shortest form, such as `ci/../a.json`. In all these cases it writes no archive.
+For an absolute path, or one with `..` in it, make the bundle again with
+`--artifact-root` and with no `..` in the directories that you give to `run` or
+`collect`. A report that this version cannot compare is packed, and named on stderr
+with the reason that `verify --reports` gives.
+
+### What it leaves out
+
+A report can quote the secret that it found. `pack` leaves six kinds of files
+out, and says so on stderr and in `pack.json`:
+
+- the report of a secret scan that is not clean;
+- a SARIF, Trivy JSON or GitLab report where a rule about secrets found something;
+- a JUnit report where a case about secrets failed, because Gitleaks and other
+  scanners write a finding as a failed case;
+- a report with results from a scanner that the collector does not know, as SARIF, as a
+  GitLab report or as JSON with a list called `results`;
+- an attestation of a type that `pack` does not know, because it can have any report
+  inside. Witness and `cosign attest --type custom` write such attestations. Build
+  provenance, SBOMs and the other types that `pack` knows go in;
+- a file that the collector could not read in full, such as one with an attestation and a
+  line that is not one. `collection_errors` in the bundle says how much it could not
+  read.
+
+`left_out` in `pack.json` has the path, SHA-256, size and reason of each. To pack
+one after you read it, pass `--include` with that `path`. `pack.json` then lists it
+under `included`.
+
+The other files go in as they were collected, and `pack` says how many. They can
+quote source code, environment values, build arguments or requests too.
+[Limitations §10c](limitations.md) has the words that make a rule one about secrets,
+and the types of attestation that `pack` knows. Read the files before you give the
+archive to somebody outside your team.
+
+### For the person who receives it
+
+1. Compare the SHA-256 of the tar with the one that the producer gave you some
+   other way, or check its signature with `cosign verify-blob`. The next steps
+   only show that the files agree with each other, and somebody who changed all of
+   them can make that true.
+
+    ```sh
+    sha256sum release-evidence.tar
+    ```
+
+2. Extract it in an empty folder, because every archive has the same top folder, and
+   check the files:
+
+    ```sh
+    python -m tarfile --filter data -e release-evidence.tar .
+    cd release-evidence
+    sha256sum -c SHA256SUMS
+    ```
+
+3. With the collector installed, check the bundle, the reports and the raw files.
+   Leave out `--reports` when the archive has no report:
+
+    ```sh
+    sdlc-evidence verify bundle.json --reports --consistency --artifact-root raw
+    ```
+
+Keep the extracted files out of the directories that you give to `run` or `collect`.
+They would be read as evidence of the next release.
+
+The SHA-256 of the tar is not a value for `verify --expected`. That option takes
+the digest of the bundle, which is `bundle_sha256` in `pack.json`.
+
+`verify --artifact-root` exits `3` when the producer left a file out, because the
+file is not there. Look for its path in `left_out`: the SHA-256 there is the one
+that `bundle.json` has for the file. A missing file that is not in `left_out` was
+removed later, or this system could not extract it. `verify --reports` also exits `3`
+when another version of the collector wrote a report and this one cannot compare it.
 
 ## Comparing bundles
 

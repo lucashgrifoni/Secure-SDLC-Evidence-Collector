@@ -372,6 +372,15 @@ def _classify_sarif(tool_name: str, override: EvidenceType | None) -> EvidenceTy
     return _classify_sarif_with_provenance(tool_name, override)[0]
 
 
+def is_known_scanner(tool_name: str) -> bool:
+    """Whether one of the lists above has ``tool_name``.
+
+    ``pack`` leaves out the results of any other. Before a scanner joins a list, look in its
+    rules for one that quotes a secret under a name that does not say so.
+    """
+    return _classify_sarif_with_provenance(tool_name, None)[1].reason != "fallback_sast"
+
+
 def _classify_sarif_with_provenance(
     tool_name: str, override: EvidenceType | None
 ) -> tuple[EvidenceType, EvidenceClassification]:

@@ -16,8 +16,11 @@ never performs parsing here.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 # Element and ParseError are used only for typing and exception handling.
 # All parsing is delegated to defusedxml below.
@@ -37,6 +40,9 @@ from evidence_collector.parsers._common import (
     UnrecognizedFormatError,
     read_artifact,
 )
+
+# Trivy writes "[HIGH] CVE-2018-18074" as the name of a case.
+_SEVERITY = re.compile(r"^\[[A-Z]+\] ")
 
 
 @dataclass
@@ -128,6 +134,20 @@ def _parse_root(content: bytes, path: Path) -> Element:
     if not isinstance(root, Element):
         raise ParseError(f"Unexpected XML root object in {path}: {type(root).__name__}")
     return root
+
+
+def finding_rules(content: bytes, path: Path) -> Iterator[tuple[list[Any], list[Any]]]:
+    """For each case that failed, the id of its rule and what describes it.
+
+    Scanners write a finding as a failed case and name the case after the rule. gosec
+    names the suite after it.
+    """
+    for suite in _parse_root(content, path).iter():
+        for case in suite.findall("testcase"):
+            rule_id = _SEVERITY.sub("", case.get("name", ""))
+            names = [suite.get("name"), case.get("classname")]
+            for failure in (*case.findall("failure"), *case.findall("error")):
+                yield [rule_id], [*names, failure.get("type"), failure.get("message")]
 
 
 def parse_junit(path: str | Path) -> ParsedJUnit:

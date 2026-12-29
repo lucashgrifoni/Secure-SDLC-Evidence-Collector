@@ -6,12 +6,17 @@ mean one thing to ``verify`` and another to the command that uses it next.
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import io
 import json
 import logging
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from evidence_collector.domain.digest import normalize_bundle
 from evidence_collector.domain.models import EvidenceBundle
 
 logger = logging.getLogger(__name__)
@@ -35,9 +40,17 @@ def read_json(path: Path) -> Any:
     the last one, but a reader that keeps the first (or a ``grep``) can see
     ``not_ready`` in a file whose digest matches a ``ready`` bundle.
     """
+    return _decode(_read(path), path)
+
+
+def _read(path: Path) -> bytes:
     if path.is_dir():
         # Windows reports a directory as "Permission denied".
         raise IsADirectoryError("it is a directory, not a file")
+    return path.read_bytes()
+
+
+def _decode(content: bytes, path: Path) -> Any:
     repeated: set[str] = set()
 
     def build_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -47,7 +60,8 @@ def read_json(path: Path) -> Any:
             repeated.update(name for name, count in counts.items() if count > 1)
         return result
 
-    data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=build_object)
+    text = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig").read()
+    data = json.loads(text, object_pairs_hook=build_object)
     if repeated:
         logger.warning(
             "%s repeats the JSON key(s) %s inside one object. The last value is the one "
@@ -61,3 +75,22 @@ def read_json(path: Path) -> Any:
 def load_bundle(path: str | Path) -> EvidenceBundle:
     """Read and validate a ``bundle.json``."""
     return EvidenceBundle.model_validate(read_json(Path(path)))
+
+
+@dataclass(frozen=True)
+class BundleFile:
+    """A ``bundle.json`` that was read once. ``sha256`` is what ``verify`` prints for it."""
+
+    content: bytes
+    sha256: str
+    bundle: EvidenceBundle
+
+
+def read_bundle_file(path: Path) -> BundleFile:
+    """Read and validate a ``bundle.json``, and keep its bytes."""
+    content = _read(path)
+    data = _decode(content, path)
+    bundle = EvidenceBundle.model_validate(data)
+    # The digest takes keys out of what it is given, and the bundle can share a part of it.
+    digest = hashlib.sha256(normalize_bundle(copy.deepcopy(data))).hexdigest()
+    return BundleFile(content, digest, bundle)

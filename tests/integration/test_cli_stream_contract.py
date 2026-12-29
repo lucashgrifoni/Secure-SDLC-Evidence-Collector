@@ -163,7 +163,8 @@ def test_json_logs_are_one_event_per_stdout_line(
 
 
 @pytest.mark.parametrize(
-    "command", ["verify", "guac", "statement", "vex", "enrich", "sarif", "oscal", "compare"]
+    "command",
+    ["verify", "guac", "statement", "vex", "enrich", "sarif", "oscal", "compare", "pack"],
 )
 @pytest.mark.parametrize("json_logs", [False, True])
 def test_schema_failure_has_a_compact_error_on_the_right_stream(

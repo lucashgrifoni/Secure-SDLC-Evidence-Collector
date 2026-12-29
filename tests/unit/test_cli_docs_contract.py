@@ -242,6 +242,16 @@ def test_every_emitted_event_is_documented_and_every_documented_event_exists() -
     )
 
 
+def test_the_page_names_each_failure_that_does_not_always_exit_3() -> None:
+    text = _EVENTS_DOC.read_text(encoding="utf-8")
+    codes = re.findall(r"^\| `(\w+_failed)` \|.*Exits `(\d)`", text, re.MULTILINE)
+    section = text.partition("## Telling failures apart")[2].partition("\n## ")[0]
+
+    others = {event for event, code in codes if code != "3"}
+    assert others == {"pack_failed"}
+    assert {event for event in others if f"`{event}`" in section} == others
+
+
 def test_readme_points_at_the_event_reference() -> None:
     assert "docs/json-logs.md" in _README.read_text(encoding="utf-8")
 

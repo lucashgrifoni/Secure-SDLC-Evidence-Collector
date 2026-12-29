@@ -32,8 +32,10 @@ __all__ = [
     "ReportCheck",
     "ReportSet",
     "ReportState",
+    "check_report",
     "check_reports",
     "export_report_set",
+    "read_reports",
 ]
 
 REPORT_RENDERERS = {"report.md": bundle_to_markdown, "summary.html": bundle_to_html}
@@ -70,30 +72,43 @@ class ReportCheck:
     state: ReportState
     version: str | None
 
+    @property
+    def reason(self) -> str:
+        """Why the report is not a match, in the words that the commands print."""
+        if self.state is ReportState.MISMATCH:
+            return "this bundle does not render it"
+        if self.version:
+            return f"version {self.version} wrote it; run verify --reports with that version"
+        return "it names no collector version, so 4.3 or older wrote it, or someone changed it"
+
+
+def read_reports(folder: Path) -> dict[str, bytes]:
+    """The reports that exist in ``folder``, by name."""
+    return {
+        name: (folder / name).read_bytes() for name in REPORT_RENDERERS if (folder / name).is_file()
+    }
+
 
 def check_reports(bundle: EvidenceBundle, folder: Path) -> list[ReportCheck]:
-    """Render again the reports that exist in ``folder``, and compare them.
+    """Compare the reports that exist in ``folder`` with the ones of ``bundle``."""
+    return [check_report(bundle, *report) for report in read_reports(folder).items()]
+
+
+def check_report(bundle: EvidenceBundle, name: str, content: bytes) -> ReportCheck:
+    """Render the report ``name`` again, and compare it with ``content``.
 
     A report that names another version is rendered with that name. When it still
     differs, the cause can be that version, so the result is not a mismatch.
     """
-    return [
-        _check_report(bundle, folder / name)
-        for name in REPORT_RENDERERS
-        if (folder / name).is_file()
-    ]
-
-
-def _check_report(bundle: EvidenceBundle, path: Path) -> ReportCheck:
-    written = _with_one_line_ending(path.read_bytes().decode("utf-8", errors="replace"))
-    named = _VERSION_LINES[path.name].search(written)
+    written = _with_one_line_ending(content.decode("utf-8", errors="replace"))
+    named = _VERSION_LINES[name].search(written)
     if named is None:
-        return ReportCheck(path.name, ReportState.NOT_COMPARED, None)
+        return ReportCheck(name, ReportState.NOT_COMPARED, None)
     version = named[1]
-    if written == _with_one_line_ending(REPORT_RENDERERS[path.name](bundle, version)):
-        return ReportCheck(path.name, ReportState.MATCH, version)
+    if written == _with_one_line_ending(REPORT_RENDERERS[name](bundle, version)):
+        return ReportCheck(name, ReportState.MATCH, version)
     state = ReportState.MISMATCH if version == __version__ else ReportState.NOT_COMPARED
-    return ReportCheck(path.name, state, version)
+    return ReportCheck(name, state, version)
 
 
 def _with_one_line_ending(text: str) -> str:

@@ -30,6 +30,7 @@ no capture of them was available to check the reading against.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
+    dict_list,
     read_json_artifact,
 )
 
@@ -102,6 +104,24 @@ def looks_like_gitlab_security_report(data: Any) -> bool:
         return False
     scan_type = _section(data, "scan").get("type")
     return isinstance(scan_type, str) and scan_type in SUPPORTED_SCAN_TYPES
+
+
+def finding_rules(data: dict[str, Any]) -> Iterator[tuple[list[Any], list[Any]]]:
+    """For each vulnerability, its identifiers, such as ``cwe-798``, and its name."""
+    for vulnerability in dict_list(data.get("vulnerabilities")):
+        identifiers = dict_list(vulnerability.get("identifiers"))
+        ids = [f"{entry.get('type')}-{entry.get('value')}" for entry in identifiers]
+        yield ids, [vulnerability.get("name")]
+
+
+def scanner_outside_gitlab(data: dict[str, Any]) -> str | None:
+    """The id of the scanner of a report with vulnerabilities, when GitLab does not make it."""
+    if not looks_like_gitlab_security_report(data) or not data["vulnerabilities"]:
+        return None
+    scanner = _section(_section(data, "scan"), "scanner")
+    if _section(scanner, "vendor").get("name") == "GitLab":
+        return None
+    return str(scanner.get("id"))
 
 
 def _bucket(value: Any) -> str:

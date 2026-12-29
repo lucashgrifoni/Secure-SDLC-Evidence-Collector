@@ -418,8 +418,8 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   as this repository does) to `.gitattributes` so every runner sees LF.
 - Input paths are recorded as they were given, so `artifacts` and
   `../repo/artifacts` give two digests for the same files. Pass the same
-  relative path on every machine, or `--artifact-root`, which records both as
-  `artifacts/...`.
+  relative path on every machine, or `--artifact-root` with the full path of the
+  repository, which records both as `artifacts/...`.
 - Output files are written with LF line endings on every platform.
   Before 3.0 they were written in the platform's default text mode, so
   a bundle produced on Windows differed from the same bundle produced
@@ -483,6 +483,72 @@ If your policy needs the accountability without the personal identifier, record
 a role or a ticket reference (`security-review-board`, `RISK-4471`) rather than
 an individual's address. The tool treats the field as an opaque string and does
 not care which you choose.
+
+## 10c · `pack` copies files as they were collected
+
+`pack` leaves out the reports that say they can quote a secret: a secret scan that
+is not clean, a rule about secrets with a result, a failed JUnit case about secrets,
+and results from an unknown scanner. It also leaves out an attestation of a type that
+it does not know, and a file that the collector could not read in full. A result that
+somebody accepted counts too, because the report still quotes it.
+
+`pack` looks for these words, in upper or lower case, in the id, name, title, tags and
+CWE of a rule. In a JUnit report it looks in the name and class of a case that failed,
+in the name of its suite, and in the type and message of the failure.
+
+- `secret`, `credential` or `password`;
+- `hardcoded`, `hard-coded`, `encoded` or `detected`, and then `key`, `token` or
+  `value` in the next 60 characters;
+- `token` and then `exposed`, or `key` and then `plaintext`, at the same distance;
+- `sensitive` right after `no`, `contain`, `contains`, `with` or `defines`;
+- `CWE-259`, `CWE-321` or `CWE-798`;
+- `AWS-0122`, the Trivy check for secrets in user data. Its title is about disk
+  encryption.
+
+An attestation can have a report inside, in any format, and `pack` does not look for
+one. It goes by the predicate type. It packs these, and leaves out any other:
+
+- build provenance and verification summaries of SLSA;
+- `release`, `svr`, `test-result` and `vulns` of in-toto;
+- SBOMs in SPDX or CycloneDX, and OpenVEX documents;
+- the publish attestations of PyPI and npm.
+
+In a GitLab report, `pack` also knows every scanner that has GitLab as its vendor. The
+collector knows a garak report by the name of the file, so JSON that garak did not write
+counts as results of an unknown scanner when it has such a name.
+
+It never looks for a secret in the text of a file, so these go in:
+
+- **A secret under a rule that has none of those words.**
+- **A secret in a finding about something else.** Checkov SARIF has the whole resource
+  block, and Trivy JSON has the lines of each misconfiguration. A database without
+  logging is a finding about logging, and its block can have a password.
+- **The environment of a container image.** Trivy JSON of an image has the image
+  configuration in `Metadata.ImageConfig`, with the value of each `ENV`. A token
+  set there is in the report even when Trivy finds no secret.
+- **Build arguments and by-products.** A build provenance can have the value of each
+  argument, and a log of the build.
+- **The output of tests.** Reports of ZAP, JUnit and other test tools can have
+  requests, responses and output, and `pack` does not read them for this.
+
+It can also leave out a file that has no secret in it. A scanner that masks the
+values still names the rule, and a rule about a password policy or a secret store
+has the same words. So does a failed test of a password form. An attestation of a type
+that `pack` does not know can be the result of a policy check. The line that the
+collector could not read can be a message of `cosign`. After you read the file, pass
+`--include` with its path.
+
+A finding named by the id of an advisory (`CVE-`, `GHSA-`, `PYSEC-`, `GMS-`, or one of
+Snyk such as `SNYK-PYTHON-REQUESTS-72435`) is not taken as a rule about secrets. Its
+title is about a flaw in a package, not about a secret in your code.
+
+`tar.exe` of Windows skips a file whose name has letters outside the code page of
+the system, and exits `1`. `python -m tarfile` extracts it. On Windows, two files
+whose names differ only in case become one, and no file can have a colon in its
+name. Extract such an archive on Linux.
+
+The collector skips a file over 25 MB, so it is not in the archive either.
+`collection_errors` in the bundle names it.
 
 ## 11 · Things the verdict does **not** imply
 

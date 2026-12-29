@@ -26,7 +26,8 @@ def bundle(cli: Cli, tmp_path: Path) -> Path:
     output = tmp_path / "release"
     artifacts, attestations = _SAMPLE / "artifacts", _SAMPLE / "attestations"
     inputs = ["--artifacts-dir", artifacts, "--attestations-dir", attestations]
-    code, _, _ = cli("run", *_IDENTITY, *inputs, "--output-dir", output)
+    root = ["--artifact-root", _SAMPLE]
+    code, _, _ = cli("run", *_IDENTITY, *inputs, *root, "--output-dir", output)
     assert code == 0
     return output / "bundle.json"
 
@@ -45,6 +46,7 @@ _EXPORTS = [
     pytest.param(["sarif"], id="sarif"),
     pytest.param(["guac"], id="guac"),
     pytest.param(["statement"], id="statement"),
+    pytest.param(["pack", "--artifact-root", _SAMPLE], id="pack"),
     pytest.param(["oscal", "--kind", "assessment-results", "--bundle"], id="oscal"),
 ]
 

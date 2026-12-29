@@ -37,6 +37,7 @@ diagnostic instead of being parsed under version-2 assumptions.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
+    dict_list,
     read_json_artifact,
 )
 
@@ -118,6 +120,22 @@ def _is_failing_misconfiguration(entry: dict[str, Any]) -> bool:
     controls that are actually satisfied.
     """
     return _optional_str(entry.get("Status")) != "PASS"
+
+
+def finding_rules(data: dict[str, Any]) -> Iterator[tuple[list[Any], list[Any]]]:
+    """The id and title of each failed misconfiguration, and of each finding somebody accepted.
+
+    A secret that nobody accepted needs none: the record says that the scan is not clean.
+    """
+    for result in dict_list(data.get("Results")):
+        for entry in dict_list(result.get("Misconfigurations")):
+            if _is_failing_misconfiguration(entry):
+                yield [entry.get("ID")], [entry.get("Title")]
+        # Trivy quotes what somebody accepted, and the record of the scan can be clean.
+        for entry in dict_list(result.get("ExperimentalModifiedFindings")):
+            finding = entry.get("Finding")
+            if entry.get("Type") in ("misconfiguration", "secret") and isinstance(finding, dict):
+                yield [finding.get("ID")], [entry["Type"], finding.get("Title")]
 
 
 def looks_like_trivy_json(data: Any) -> bool:

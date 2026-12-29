@@ -16,6 +16,8 @@ gitleaks detect --no-git --no-banner -s clean -f sarif -r clean.sarif
   that rule has no `defaultConfiguration`.
 - `clean.sarif`: `clean/app.py` is `print("hello")`. Gitleaks exited 0
   with `results: []`.
+- `leak.junit.xml`: the JUnit report of the same `leak/config.py`, written by the same
+  version on 2026-12-24 with `-f junit`. Its failed case has the token.
 
-Both files list Gitleaks' 222 default rules in `tool.driver.rules`. This
+Both SARIF files list Gitleaks' 222 default rules in `tool.driver.rules`. This
 directory is covered by the path allowlist in `.gitleaks.toml`.

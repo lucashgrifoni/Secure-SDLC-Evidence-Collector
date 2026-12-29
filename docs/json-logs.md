@@ -84,6 +84,8 @@ is `null` without `--epss-feed`.
 | `verify_computed` | `verify` | Digest computed, no `--expected` | `bundle`, `sha256`; `reports` with `--reports`; `inconsistencies` with `--consistency`; `artifacts` with `--artifact-root`; `warnings` when no option asked for a comparison |
 | `verify_result` | `verify --expected` | Digest compared with the pin. Exits `2` when `match` is false. | `bundle`, `sha256`, `expected`, `match`; `reports` with `--reports`; `inconsistencies` with `--consistency`; `artifacts` with `--artifact-root` |
 | `verify_failed` | `verify` | Load failure, `--expected` is not a 64-character SHA-256, or `--reports` found no report. Exits `3`. | `bundle`, `reason`; `error_type` for a load failure |
+| `pack_written` | `pack` | The archive was written | `bundle`, `output`, `sha256` (of the archive), `files`, `left_out`, `not_checked`; `included`, `not_compared` and `warnings` when there are any |
+| `pack_failed` | `pack` | Load failure, a file that is missing or changed, two different files with one path, a report of another bundle, a bundle that names no file, a path that cannot be packed, an `--include` that is not the path of a file in the bundle, or a failure to read a file or write the archive. Exits `2` when a file or a report did not match before the archive was started, `3` otherwise. | `bundle`, `reason`; `mismatches` for the files; `error_type` for a failure to load, read or write |
 | `bundles_compared` | `compare` | Comparison done. Never fails the build. | `before_bundle_id`, `after_bundle_id`, `before_release_status`, `after_release_status`, `coverage_delta`, `confidence_delta`, `controls`, `catalog`, `epss` |
 | `compare_failed` | `compare` | Load failure of either bundle; `bundle` says which. Exits `3`. | `bundle`, `error_type`, `reason` |
 | `controls_listed` | `controls` | Catalog printed | `controls` |
@@ -99,6 +101,13 @@ bundle agree; any item exits `2`. `artifacts` has `evidence_count`, `mismatches`
 (a `path` and a `reason` for each file) and `not_checked` (the ids of the records
 that name no file).
 
+In `pack_written`, `files` counts the bundle, its reports and the raw files, not
+`pack.json` and `SHA256SUMS`. Each item of `left_out` has `path`, `sha256`, `size`
+and `reason`. `included` (files packed with `--include`) and `not_compared` (reports
+that this version cannot compare) have `path` and `reason`. `left_out` and `included`
+are in `pack.json` too. `mismatches` and `not_checked` are as in `artifacts` above,
+and `mismatches` can name a report too.
+
 ## Exceptions (waivers)
 
 | Event | Emitted by | When | Payload keys |
@@ -112,10 +121,11 @@ that name no file).
 
 ## Telling failures apart
 
-Every failure exits `3`, so read the event when the reason matters. For
-example, `vex --policy fail` and an unreadable bundle both exit `3` with
-`vex_failed`. The conflict carries a `policy` key and a reason that starts with
-`VEX merge conflict:`; the unreadable bundle carries `error_type` instead.
+`pack_failed` exits `2` or `3`, as its row says. Every other failure exits `3`, so
+read the event when the reason matters. For example, `vex --policy fail` and an
+unreadable bundle both exit `3` with `vex_failed`. The conflict carries a `policy` key
+and a reason that starts with `VEX merge conflict:`; the unreadable bundle carries
+`error_type` instead.
 
 ## Repeated keys
 

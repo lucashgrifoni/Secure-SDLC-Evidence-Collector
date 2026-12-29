@@ -114,6 +114,16 @@ off by default, and without it `evaluate` reads no artifact, as before.
 `collect` prints one more line, the SHA-256 of the evidence file, and the
 `evidence_collected` event has it as `sha256`.
 
+### `pack`
+
+A new command. It writes one tar with a bundle, the reports next to it and the
+files that the evidence was collected from, and prints the SHA-256 of the archive.
+It leaves out reports with findings about secrets, results of a scanner that the
+collector does not know, attestations of a type that `pack` does not know, and files
+that the collector could not read in full, unless `--include` names the file. It packs the
+others as they were collected ([limitations §10c](limitations.md)).
+See [the CLI reference](cli-reference.md#keeping-the-files-with-the-bundle-pack).
+
 ### `statement --predicate-type witness` and `slsa-provenance`
 
 Both values are deprecated. They still write the same files and exit `0`, and

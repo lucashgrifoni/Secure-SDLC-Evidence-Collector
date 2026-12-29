@@ -17,7 +17,7 @@ def _paused_writer(directory: str, started: Any, resume: Any) -> None:
     stage = _atomic._stage
     paused = False
 
-    def pause_once(target: Path, content: str) -> Path:
+    def pause_once(target: Path, content: str | _atomic.Writer) -> Path:
         nonlocal paused
         staged = stage(target, content)
         if not paused:

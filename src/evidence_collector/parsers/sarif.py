@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -36,6 +36,7 @@ from typing import Any
 from evidence_collector.parsers._common import (
     ParsedArtifact,
     ParseError,
+    dict_list,
     read_json_artifact,
 )
 
@@ -97,12 +98,6 @@ def _valid_index(value: Any, size: int) -> int | None:
     return None
 
 
-def _dict_list(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    return [item if isinstance(item, dict) else {} for item in value]
-
-
 def _guid(item: dict[str, Any]) -> str | None:
     """The ``guid`` of ``item``. Its hex digits match in either case (SARIF 2.1.0 section 3.5.3)."""
     guid = item.get("guid")
@@ -122,7 +117,7 @@ class _Component:
     """The rules of the driver or of one extension, by position, guid and id."""
 
     def __init__(self, component: dict[str, Any]) -> None:
-        self.rules = _dict_list(component.get("rules"))
+        self.rules = dict_list(component.get("rules"))
         self.by_guid = _unique((_guid(rule), rule) for rule in self.rules)
         # Ids need not be unique (section 3.52.5): the first rule with an id is the one found.
         with_id = [rule for rule in self.rules if isinstance(rule.get("id"), str)]
@@ -167,6 +162,55 @@ class _Rules:
             return by_guid
         name = tool_component.get("name")
         return self._by_name.get(name) if isinstance(name, str) else None
+
+
+def _components(run: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The driver of the tool of ``run``, and its extensions."""
+    tool = run.get("tool", {})
+    if not isinstance(tool, dict):
+        return {}, []
+    driver = tool.get("driver", {})
+    return driver if isinstance(driver, dict) else {}, dict_list(tool.get("extensions"))
+
+
+def finding_rules(data: dict[str, Any]) -> Iterator[tuple[list[Any], list[Any]]]:
+    """For each result, the ids of its rule, and what describes the rule and the result.
+
+    A rule can have thousands of tags and of results, so what describes it is one text, made
+    once and the same for all of them.
+    """
+    for run in dict_list(data.get("runs")):
+        driver, extensions = _components(run)
+        rules = _Rules(driver, extensions)
+        by_id = {str(rule.get("id")): rule for rule in dict_list(driver.get("rules"))}
+        texts = {
+            id(rule): _text_about(rule)
+            for tool in (driver, *extensions)
+            for rule in dict_list(tool.get("rules"))
+        }
+        for result in dict_list(run.get("results")):
+            [reference] = dict_list([result.get("rule")])
+            rule = rules.of(result)
+            # Snyk Code can give a result the index of one rule and the id of another.
+            named = by_id.get(str(result.get("ruleId")), rule)
+            for descriptor in dict_list([rule] if named is rule else [rule, named]):
+                ids = [result.get("ruleId"), reference.get("id"), descriptor.get("id")]
+                yield ids, [texts.get(id(descriptor)), *_tags_and_cwe(result)]
+
+
+def _text_about(rule: dict[str, Any]) -> str:
+    """The name, title, tags and CWE of ``rule``, one in each line."""
+    [title] = dict_list([rule.get("shortDescription")])
+    texts = [rule.get("name"), title.get("text"), *_tags_and_cwe(rule)]
+    return "\n".join(text for text in texts if isinstance(text, str))
+
+
+def _tags_and_cwe(item: dict[str, Any]) -> list[Any]:
+    """The tags, CVE and CWE that the properties of a rule or of a result name."""
+    [properties] = dict_list([item.get("properties")])
+    cwe = properties.get("cwe")
+    cwes = cwe if isinstance(cwe, list) else [cwe]
+    return [*_candidate_strings_from_properties(properties), *cwes]
 
 
 def _security_severity_bucket(rule: dict[str, Any] | None) -> str | None:
@@ -243,17 +287,17 @@ def _invocation_signals(run: dict[str, Any]) -> tuple[bool, int]:
     """Whether an invocation failed, and how many error notifications it raised."""
     failed = False
     errors = 0
-    for invocation in _dict_list(run.get("invocations")):
+    for invocation in dict_list(run.get("invocations")):
         if invocation.get("executionSuccessful") is False:
             failed = True
         for key in ("toolExecutionNotifications", "toolConfigurationNotifications"):
-            notes = _dict_list(invocation.get(key))
+            notes = dict_list(invocation.get(key))
             errors += sum(1 for note in notes if note.get("level") == "error")
     return failed, errors
 
 
 def _declared_revisions(run: dict[str, Any]) -> list[str]:
-    details = _dict_list(run.get("versionControlProvenance"))
+    details = dict_list(run.get("versionControlProvenance"))
     revisions = [entry.get("revisionId") for entry in details]
     return [revision for revision in revisions if isinstance(revision, str) and revision]
 
@@ -272,14 +316,9 @@ def parse_sarifs(path: str | Path) -> list[ParsedSarif]:
     for index, run in enumerate(runs):
         if not isinstance(run, dict):
             continue
-        tool = run.get("tool", {})
-        driver = tool.get("driver", {}) if isinstance(tool, dict) else {}
-        if not isinstance(driver, dict):
-            # A string, list or number here raised AttributeError on `.get`.
-            driver = {}
+        driver, extensions = _components(run)
         tool_name = str(driver.get("name") or "unknown-sarif-tool")
         tool_version_raw = driver.get("version") or driver.get("semanticVersion")
-        extensions = _dict_list(tool.get("extensions")) if isinstance(tool, dict) else []
         rules = _Rules(driver, extensions)
         execution_failed, tool_error_count = _invocation_signals(run)
 

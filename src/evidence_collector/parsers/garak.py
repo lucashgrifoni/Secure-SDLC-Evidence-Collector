@@ -281,6 +281,12 @@ def _incomplete_reasons(lines: JsonLines, run: dict[str, dict[str, _Tally]]) -> 
     return reasons
 
 
+def is_garak_report(content: bytes, path: Path) -> bool:
+    """Whether garak wrote ``content``. The collector goes by the name of the file."""
+    lines = split_json_lines(decode_text(content, path).split("\n"))
+    return any("entry_type" in entry for entry in lines.records)
+
+
 def parse_garak(path: str | Path) -> ParsedGarak:
     artifact, content = read_artifact(path, "application/json")
     lines = split_json_lines(decode_text(content, artifact.path).split("\n"))

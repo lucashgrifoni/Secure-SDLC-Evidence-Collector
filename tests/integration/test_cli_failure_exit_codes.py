@@ -207,6 +207,7 @@ _BUNDLE_CONSUMERS = [
     ("verify", lambda p: ("verify", p)),
     ("guac", lambda p: ("guac", p)),
     ("statement", lambda p: ("statement", p)),
+    ("pack", lambda p: ("pack", p)),
     ("vex", lambda p: ("vex", p)),
     ("enrich", lambda p: ("enrich", p)),
     ("oscal", lambda p: ("oscal", "--kind", "assessment-results", "--bundle", p)),

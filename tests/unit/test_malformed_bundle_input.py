@@ -31,6 +31,8 @@ from evidence_collector.application.bundle_file import read_json
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
 from evidence_collector.cli.main import app
 
+_SAMPLE = Path(__file__).resolve().parents[2] / "examples" / "sample_release"
+
 # Each entry builds the argv for one command from a bundle path. Commands that
 # take the bundle positionally share a shape; `oscal` takes it behind a flag.
 BUNDLE_COMMANDS: dict[str, list[str]] = {
@@ -42,6 +44,7 @@ BUNDLE_COMMANDS: dict[str, list[str]] = {
     "enrich": ["enrich", "{bundle}"],
     "oscal": ["oscal", "--kind", "assessment-results", "--bundle", "{bundle}"],
     "compare": ["compare", "{bundle}", "{bundle}"],
+    "pack": ["pack", "{bundle}", "--artifact-root", str(_SAMPLE)],
 }
 
 MALFORMED: dict[str, bytes] = {
@@ -151,7 +154,6 @@ def test_compare_says_that_a_directory_is_not_a_bundle(
 @pytest.fixture(scope="module")
 def ready_bundle(tmp_path_factory: pytest.TempPathFactory) -> str:
     """The text of the bundle `run` writes for the sample release."""
-    sample = Path(__file__).resolve().parents[2] / "examples" / "sample_release"
     output = tmp_path_factory.mktemp("ready")
     # fmt: off
     result = CliRunner().invoke(
@@ -159,9 +161,9 @@ def ready_bundle(tmp_path_factory: pytest.TempPathFactory) -> str:
         [
             "run", "--application", "payments-api", "--repository", "acme/payments-api",
             "--release-id", "2026.04.10", "--commit-sha", "abcdef1234567890",
-            "--artifacts-dir", str(sample / "artifacts"),
-            "--attestations-dir", str(sample / "attestations"),
-            "--output-dir", str(output),
+            "--artifacts-dir", str(_SAMPLE / "artifacts"),
+            "--attestations-dir", str(_SAMPLE / "attestations"),
+            "--artifact-root", str(_SAMPLE), "--output-dir", str(output),
         ],
     )
     # fmt: on

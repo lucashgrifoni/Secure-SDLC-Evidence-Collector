@@ -45,15 +45,19 @@ import stat
 import sys
 import time
 import uuid
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO, cast
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["ensure_directory", "long_paths_explained", "write_all_or_nothing", "write_atomic"]
 
+
+# Writes a file that is not text, or that is too large to hold in memory.
+Writer = Callable[[BinaryIO], object]
 
 # Windows reports an exclusive create of a name whose previous owner is still
 # being unlinked (delete-pending) as ERROR_ACCESS_DENIED, i.e. PermissionError,
@@ -414,7 +418,7 @@ def _unlink_quietly(path: Path) -> None:
         )
 
 
-def _stage(target: Path, content: str) -> Path:
+def _stage(target: Path, content: str | Writer) -> Path:
     """Write `content` next to `target` and return the temporary path.
 
     The callers unlink the scratch file when a write fails, but they can only
@@ -425,7 +429,10 @@ def _stage(target: Path, content: str) -> Path:
     temp = _scratch(target, "new")
     try:
         with temp.open("w", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
+            if isinstance(content, str):
+                handle.write(content)
+            else:
+                content(cast(BinaryIO, handle.buffer))
             handle.flush()
             os.fsync(handle.fileno())
     except BaseException:
@@ -434,7 +441,7 @@ def _stage(target: Path, content: str) -> Path:
     return temp
 
 
-def write_atomic(target: Path, content: str, *, inputs: Sequence[Path] = ()) -> Path:
+def write_atomic(target: Path, content: str | Writer, *, inputs: Sequence[Path] = ()) -> Path:
     """Replace `target` with `content`, or leave it entirely untouched.
 
     `inputs` are the files `content` was made from; `target` may not be one.
@@ -444,7 +451,7 @@ def write_atomic(target: Path, content: str, *, inputs: Sequence[Path] = ()) -> 
         return _write_atomic_unlocked(target, content)
 
 
-def _write_atomic_unlocked(target: Path, content: str) -> Path:
+def _write_atomic_unlocked(target: Path, content: str | Writer) -> Path:
     # Same check as the set writer: without it the rename failed with a bare
     # "Access is denied" naming a scratch file the user never created.
     if target.is_dir():
