@@ -32,6 +32,7 @@ from evidence_collector.domain.models import NormalizedEvidence, ReleaseContext
 from evidence_collector.normalizers import (
     normalize_pr_metadata,
     normalize_workflow_run,
+    release_commit_match,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,11 +130,12 @@ class GitHubCollector:
             raise CodeHostError(f"{wanted}: the answer is not JSON") from exc
 
     def find_merged_pull_request(self) -> int | None:
-        """Return the number of the one pull request that was merged with the release commit.
+        """Return the number of the one pull request that was merged as the release commit.
 
-        None, with a warning, when GitHub lists none or more than one. An open pull request
-        does not count, because anyone can open one that has the commit. One of another
-        repository does not either: in a fork, GitHub lists those of the parent too.
+        None, with a warning, when there is none or more than one. GitHub lists every pull
+        request that has the commit, and these do not count: an open one, because anyone can
+        make it; one of another repository, which is how a fork gets those of its parent; and
+        one that has the commit further back, because the approval is for its last commit.
         """
         repository, commit = self._config.repository, self._release.commit_sha
         with self._reading(f"the pull requests of commit {commit}"):
@@ -141,22 +143,27 @@ class GitHubCollector:
         merged = [
             int(pull["number"])
             for pull in pulls
-            if pull["merged_at"] and pull["base"]["repo"]["full_name"].lower() == repository.lower()
+            if pull["merged_at"]
+            and pull["base"]["repo"]["full_name"].lower() == repository.lower()
+            and release_commit_match(self._release, pull["merge_commit_sha"], pull["head"]["sha"])
         ]
         if len(merged) == 1:
             return merged[0]
-        found = ", ".join(f"#{number}" for number in merged) or "none"
-        advice = (
-            "Give the number of the one to read."
-            if merged
-            else "If it was merged a moment ago, run this again. "
-            "Otherwise give its number, or record the review in an attestation."
-        )
+        if merged:
+            found = "more than one"
+            numbers = ", ".join(f"#{number}" for number in merged)
+            advice = f"Give the number of the one to read: {numbers}."
+        else:
+            found = "no"
+            advice = (
+                "If one was merged a moment ago, run this again. Otherwise give its number, "
+                "or record the review in an attestation."
+            )
         logger.warning(
-            "No code review was read: one merged pull request of %s was expected, and GitHub "
-            "lists %s for commit %s. %s",
-            repository,
+            "No code review was read: %s merged pull request of %s has commit %s as its merge "
+            "commit or its last commit. %s",
             found,
+            repository,
             commit,
             advice,
         )

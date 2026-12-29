@@ -24,6 +24,7 @@ from evidence_collector.normalizers.engine import (
     normalize_vsa,
     normalize_workflow_run,
     normalize_zap,
+    release_commit_match,
 )
 
 __all__ = [
@@ -48,4 +49,5 @@ __all__ = [
     "normalize_vsa",
     "normalize_workflow_run",
     "normalize_zap",
+    "release_commit_match",
 ]

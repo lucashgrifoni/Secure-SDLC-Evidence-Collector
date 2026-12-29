@@ -292,9 +292,9 @@ A review with enough approvals by accounts that can write has the same record as
 ### The pull request of a tag
 
 `--pull-request`, and the `pull-request` input of the GitHub Action, also take `auto`. It
-reads the pull request that was merged with the release commit, so a job that runs on a
-tag needs no number. When GitHub lists none, or more than one, no code review is recorded
-and a warning says so. A number works as before.
+reads the pull request whose merge commit or last commit is the release commit, so a job
+that runs on a tag needs no number. When there is none, or more than one, no code review is
+recorded and a warning says so. A number works as before.
 
 ## 4.3.6
 

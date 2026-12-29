@@ -114,7 +114,7 @@ def register(app: typer.Typer) -> None:
                 metavar="NUMBER|auto",
                 help=(
                     "GitHub pull request to read the code review from: its number, or "
-                    "'auto' for the one that was merged with --commit-sha"
+                    "'auto' for the one that was merged as --commit-sha"
                 ),
             ),
         ] = None,

@@ -180,7 +180,7 @@ def _shorten_version(metadata: dict[str, Any], version: str | None) -> str | Non
 def _other_commits(release: ReleaseContext, declared: Iterable[str]) -> list[str]:
     """The commits a file names, when none of them is the release commit."""
     commits = list(dict.fromkeys(commit for commit in declared if _COMMIT.fullmatch(commit)))
-    return commits if _release_commit_match(release, *commits) is False else []
+    return commits if release_commit_match(release, *commits) is False else []
 
 
 def _made_for(commits: list[str], release: ReleaseContext) -> str:
@@ -1769,7 +1769,7 @@ def normalize_attestation(
     )
 
 
-def _release_commit_match(release: ReleaseContext, *shas: object) -> bool | None:
+def release_commit_match(release: ReleaseContext, *shas: object) -> bool | None:
     """Whether any of ``shas`` names the release commit; ``None`` if none is given.
 
     The release context may name the commit by an abbreviated SHA while the
@@ -1828,7 +1828,7 @@ def normalize_pr_metadata(
         status = EvidenceStatus.FAILED
     else:
         status = EvidenceStatus.MISSING
-    match = _release_commit_match(
+    match = release_commit_match(
         release,
         payload.get("head_sha"),
         payload.get("merge_commit_sha"),
@@ -1910,7 +1910,7 @@ def normalize_workflow_run(
         status = EvidenceStatus.FAILED
     else:
         status = EvidenceStatus.UNKNOWN
-    match = _release_commit_match(release, payload.get("head_sha"))
+    match = release_commit_match(release, payload.get("head_sha"))
     if match is False:
         status = EvidenceStatus.UNKNOWN
         outcome = (

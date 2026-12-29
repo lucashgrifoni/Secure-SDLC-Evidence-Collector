@@ -125,9 +125,11 @@ sdlc-evidence run \
   --output-dir output
 ```
 
-`--pull-request auto` reads the pull request that was merged with `--commit-sha`, so a
-release made from a tag needs no number. When GitHub lists none, or more than one, no code
-review is recorded and a warning says so.
+`--pull-request auto` reads the pull request that was merged as `--commit-sha`, so a
+release made from a tag needs no number. The commit has to be the merge commit of the pull
+request or its last commit. One that has it further back does not count, because the approval
+is for the last commit. When there is no such pull request, or more than one, no code review
+is recorded and a warning says so.
 
 A review needs `GITHUB_TOKEN`, also in a public repository. Without it GitHub does not
 say who can write to the repository, and a review with an approval is `unknown`, which

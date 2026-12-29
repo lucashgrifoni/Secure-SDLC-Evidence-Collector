@@ -197,20 +197,35 @@ def test_a_workflow_run_is_in_the_bundle(run: Run, github: GitHub, tmp_path: Pat
 _OF_COMMIT = f"{_REPO}/commits/{_MERGE}/pulls"
 
 
-def _listed(number: int, into: str = "acme/payments-api", merged: bool = True) -> dict[str, Any]:
+def _listed(
+    number: int,
+    into: str = "acme/payments-api",
+    merged: bool = True,
+    merge: str = _MERGE,
+    head: str = _HEAD,
+) -> dict[str, Any]:
     """A pull request in the list that GitHub gives for a commit."""
-    merged_at = "2026-04-10T13:00:00Z" if merged else None
-    return {"number": number, "merged_at": merged_at, "base": {"repo": {"full_name": into}}}
+    return {
+        "number": number,
+        "merged_at": "2026-04-10T13:00:00Z" if merged else None,
+        "merge_commit_sha": merge,
+        "base": {"repo": {"full_name": into}},
+        "head": {"sha": head},
+    }
 
 
 @pytest.mark.integration
-def test_auto_reads_the_pull_request_that_was_merged_with_the_commit(
+def test_auto_reads_the_pull_request_that_was_merged_as_the_commit(
     run: Run, github: GitHub, tmp_path: Path
 ) -> None:
-    """Not an open one, which anyone can make, and not one of the parent of a fork."""
+    """And none of the others that GitHub lists for the commit."""
     github[_OF_COMMIT] = httpx.Response(
         200,
-        json=[_listed(7, merged=False), _listed(955, into="upstream/payments-api")],
+        json=[
+            _listed(7, merged=False),
+            _listed(8, merge="d" * 40),
+            _listed(955, into="upstream/payments-api"),
+        ],
         headers={"Link": f'<https://api.github.com{_OF_COMMIT}/2>; rel="next"'},
     )
     github[f"{_OF_COMMIT}/2"] = httpx.Response(200, json=[_listed(200, into="Acme/Payments-API")])
@@ -221,15 +236,32 @@ def test_auto_reads_the_pull_request_that_was_merged_with_the_commit(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("commit", [_MERGE, _MERGE[:7]])
+def test_auto_finds_a_pull_request_by_its_last_commit(
+    run: Run, github: GitHub, tmp_path: Path, commit: str
+) -> None:
+    """The tag of a release pull request is often on that commit and not on the merge."""
+    listed = _listed(200, merge="d" * 40, head=_MERGE)
+    github[f"{_REPO}/commits/{commit}/pulls"] = httpx.Response(200, json=[listed])
+    run("--pull-request", "auto", "--commit-sha", commit)
+    (review,) = _records(tmp_path, "code_review")
+    assert review["subject_ref"] == "PR-200"
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("listed", "warning"),
     [
-        ([], "lists none for commit"),
-        ([_listed(200, merged=False)], "lists none for commit"),
-        ([_listed(200, into="upstream/payments-api")], "lists none for commit"),
-        ([_listed(7), _listed(200)], "lists #7, #200 for commit"),
+        ([], "read: no merged pull request of acme/payments-api has"),
+        ([_listed(200, merged=False)], "read: no merged pull request of acme/payments-api has"),
+        (
+            [_listed(200, into="upstream/payments-api")],
+            "read: no merged pull request of acme/payments-api has",
+        ),
+        ([_listed(200, merge="d" * 40)], "read: no merged pull request of acme/payments-api has"),
+        ([_listed(7), _listed(200, merge="d" * 40, head=_MERGE)], "the one to read: #7, #200."),
     ],
-    ids=["none", "open", "of-the-parent", "two"],
+    ids=["none", "open", "of-the-parent", "an-earlier-commit", "two"],
 )
 def test_auto_does_not_guess(
     run: Run,
@@ -242,8 +274,9 @@ def test_auto_does_not_guess(
     github[_OF_COMMIT] = httpx.Response(200, json=listed)
     assert run("--pull-request", "auto")[0] == 2
     assert _records(tmp_path, "code_review") == []
-    assert f"{warning} {_MERGE}" in caplog.text
-    assert ("run this again" in caplog.text) == ("none" in warning)
+    assert warning in caplog.text
+    assert _MERGE in caplog.text
+    assert ("run this again" in caplog.text) == ("#" not in warning)
 
 
 @pytest.mark.integration

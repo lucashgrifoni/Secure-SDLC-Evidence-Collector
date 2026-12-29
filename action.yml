@@ -61,7 +61,7 @@ inputs:
   pull-request:
     description: >-
       GitHub pull request to attach code-review evidence from: its number, or
-      `auto` for the one that was merged with `commit-sha`.
+      `auto` for the one that was merged as `commit-sha`.
     required: false
     default: ""
   workflow-run:

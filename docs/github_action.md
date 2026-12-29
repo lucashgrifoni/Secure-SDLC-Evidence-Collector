@@ -139,11 +139,12 @@ on:
 ```
 
 A tag push has no number. With `pull-request: auto`, which needs collector 4.4.0
-or later, the action reads the pull request that was merged with `commit-sha`.
+or later, the action reads the pull request that was merged as `commit-sha`: the
+commit is its merge commit or its last commit.
 
-When GitHub lists no such pull request, or more than one, no code review is
-recorded and the log has a warning. Some seconds after a merge the list can still
-be empty, so run the job again then. After a direct push, pass the number of the
+When there is no such pull request, or more than one, no code review is recorded
+and the log has a warning. GitHub can take some seconds to list a pull request
+after its merge, so run the job again then. In other cases pass the number of the
 pull request, or record the review in a `code_review` attestation.
 
 The commit of a `pull_request` event is a test merge, and `auto` finds nothing for
@@ -167,7 +168,7 @@ account that can write to the repository.
 | `environment` | no | `production` | |
 | `artifacts-dir` | no | `artifacts` | Walked recursively. A directory that does not exist is skipped with a notice (the default value) or a warning (any other value) that names it |
 | `attestations-dir` | no | `attestations` | YAML or JSON. Skipped the same way as `artifacts-dir` when missing |
-| `pull-request` | no | — | Enables PR approval collector: a number, or `auto` for the PR that was merged with `commit-sha`. An empty value is ignored, so `${{ github.event.number }}` only works on `pull_request` events |
+| `pull-request` | no | — | Enables PR approval collector: a number, or `auto` for the PR that was merged as `commit-sha`. An empty value is ignored, so `${{ github.event.number }}` only works on `pull_request` events |
 | `workflow-run` | no | — | Enables workflow metadata collector. Only a run that concluded with `success` satisfies a control; the run executing the action is still in progress, so `${{ github.run_id }}` from the same job never does. Pass a finished run |
 | `exceptions-dir` | no | — | Directory with waiver (exception) files |
 | `catalog` | no | — | Your own controls YAML, **or** the bare name of a bundled catalog |
