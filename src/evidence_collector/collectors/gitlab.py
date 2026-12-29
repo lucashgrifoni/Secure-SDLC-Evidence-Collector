@@ -7,8 +7,9 @@ records via the shared normalization layer.
 Security posture:
 - credentials are read from the environment (`GITLAB_TOKEN` — personal or
   project access token) or passed explicitly; never logged,
-- request URLs and response payloads are not logged at INFO level,
-- bounded timeouts, single retry implicit via httpx default.
+- response payloads are not logged; `httpx` logs the method, URL and status of
+  each request at INFO level,
+- every request has a time limit and is sent once.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Any
 
 import httpx
 
+from evidence_collector.collectors._http import api_client, checked_token
 from evidence_collector.collectors._pagination import get_all_pages
 from evidence_collector.domain.models import NormalizedEvidence, ReleaseContext
 from evidence_collector.normalizers import (
@@ -31,7 +33,6 @@ from evidence_collector.normalizers import (
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_TIMEOUT = httpx.Timeout(10.0, read=15.0)
 _DEFAULT_API = "https://gitlab.com/api/v4"
 
 
@@ -76,19 +77,15 @@ class GitLabCollector:
         self._config = config
         self._release = release
         self._owned_client = client is None
-        self._client = client or httpx.Client(
-            base_url=config.api_base,
-            timeout=_DEFAULT_TIMEOUT,
-            headers=self._default_headers(),
-        )
+        self._client = client or api_client(config.api_base, self._default_headers())
 
     def _default_headers(self) -> dict[str, str]:
         headers = {
             "Accept": "application/json",
             "User-Agent": self._config.user_agent,
         }
-        if self._config.token:
-            headers["PRIVATE-TOKEN"] = self._config.token
+        if token := checked_token("GITLAB_TOKEN", self._config.token):
+            headers["PRIVATE-TOKEN"] = token
         return headers
 
     def close(self) -> None:

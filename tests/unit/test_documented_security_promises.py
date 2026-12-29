@@ -22,6 +22,7 @@ import ast
 import inspect
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -31,6 +32,7 @@ import pytest
 from evidence_collector.collectors.github import GitHubCollector, GitHubCollectorConfig
 from evidence_collector.collectors.gitlab import GitLabCollector, GitLabCollectorConfig
 from evidence_collector.domain import models
+from evidence_collector.domain.models import ReleaseContext
 from evidence_collector.parsers.junit import parse_junit
 
 # Distinctive enough that finding it anywhere in captured output is proof, and
@@ -192,6 +194,53 @@ def test_a_collector_config_does_not_render_its_token(
     assert CANARY not in str(config)
     # The token is still there to be used deliberately; it is only unprinted.
     assert config.token == CANARY
+
+
+def _github(release: ReleaseContext) -> GitHubCollector:
+    return GitHubCollector(GitHubCollectorConfig.from_env("acme/payments-api"), release)
+
+
+def _gitlab(release: ReleaseContext) -> GitLabCollector:
+    return GitLabCollector(GitLabCollectorConfig.from_env("acme/payments-api"), release)
+
+
+_each_collector = pytest.mark.parametrize(
+    ("collector", "variable", "header"),
+    [
+        (_github, "GITHUB_TOKEN", ("Authorization", f"Bearer {CANARY}")),
+        (_gitlab, "GITLAB_TOKEN", ("PRIVATE-TOKEN", CANARY)),
+    ],
+    ids=["github", "gitlab"],
+)
+_Collector = Callable[[ReleaseContext], GitHubCollector | GitLabCollector]
+
+
+@_each_collector
+def test_the_blanks_around_a_token_are_not_in_the_header(
+    collector: _Collector,
+    variable: str,
+    header: tuple[str, str],
+    sample_release: ReleaseContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With them httpx refuses the header, and quotes it in its error and in the debug log."""
+    monkeypatch.setenv(variable, f" {CANARY}\r\n")
+    with collector(sample_release) as ready:
+        assert header in ready._default_headers().items()
+
+
+@_each_collector
+def test_a_token_that_cannot_be_in_a_header_is_refused_and_not_quoted(
+    collector: _Collector,
+    variable: str,
+    header: tuple[str, str],
+    sample_release: ReleaseContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(variable, f"{CANARY}\n{CANARY}")
+    with pytest.raises(OSError, match=f"^{variable} has a character that") as refused:
+        collector(sample_release)
+    assert CANARY not in str(refused.value)
 
 
 @pytest.mark.unit

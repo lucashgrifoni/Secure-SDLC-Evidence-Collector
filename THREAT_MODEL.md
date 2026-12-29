@@ -111,7 +111,7 @@ hashes the same bytes it parses.
 
 | Threat                                | Mitigation                                                                                                                                    |
 |---------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| **Token leakage in logs**             | `GITHUB_TOKEN` / `GITLAB_TOKEN` are read from the environment, never echoed to stdout/stderr; `_configure_logging` does not include env vars. |
+| **Token leakage in logs**             | `GITHUB_TOKEN` / `GITLAB_TOKEN` are read from the environment, never echoed to stdout/stderr; `_configure_logging` does not include env vars. `httpx` quotes a header or a proxy URL that it cannot use, so a token or a proxy setting like that ends the run with an error that names the variable only. |
 | **SSRF via attacker-controlled URL**  | Both collectors accept a fixed `api_base` (defaults to `https://api.github.com` / `https://gitlab.com/api/v4`) and a `repository`/`project` slug; raw URLs are never accepted from artifacts.  |
 | **MITM on the API call**              | `httpx` defaults to verifying TLS chains against the system trust store; we never set `verify=False`.                                         |
 | **PR body / reviewer comment exfiltration** | We extract structured fields (approvals, run state) and explicitly *do not* persist PR description or comments to the bundle.                |

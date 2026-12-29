@@ -173,6 +173,18 @@ Exit `3` means no verdict was computed. The messages seen most often:
   Error: Invalid value: --fail-on must be one of ['ready', 'conditional', 'not_ready']; got 'banana'.
   ```
 
+- a pull request or a workflow run that GitHub did not return:
+
+  ```text
+  pull request 184 of acme/payments-api could not be read: GitHub answered 404 Not Found: check the number and the repository; a private one needs a GITHUB_TOKEN that can read it
+  ```
+
+- a token that was cut or pasted with a line break in it:
+
+  ```text
+  GITHUB_TOKEN has a character that a token cannot have, such as a line break or a space
+  ```
+
 `--verbose` prints the traceback for a failure that is not a usage error.
 
 ## Windows shells

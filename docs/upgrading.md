@@ -254,6 +254,23 @@ software. It no longer does:
 - `enrich` and `vex` read the CVEs of the file as before. A waiver for the missing SBOM does
   not turn them into `not_affected`.
 
+### Requests to GitHub that fail
+
+- `run` says in one line which pull request or workflow run it could not read, and
+  why. It still exits `3`. Under `--json-logs` the `error_type` of that
+  `command_failed` event is `CodeHostError`. It was the class of the HTTP library,
+  for example `HTTPStatusError`. Code that calls `GitHubCollector` gets the new
+  exception too, which is an `OSError`.
+- Blanks and line ends around `GITHUB_TOKEN` are not sent, so a token read from a
+  file with a line end works. Up to 4.3.6 it ended the run, and the error message
+  showed the token. If a log has a line with `Illegal header value`, revoke the token
+  in it, unless it was the token of a workflow job, which expires with the job.
+- A token with a blank, a line break or a character outside ASCII in the middle exits
+  `3` before any request.
+- A proxy URL that cannot be read exits `3` with a message that names the variables.
+  Up to 4.3.6 the message could show a part of the password.
+- `GITLAB_TOKEN` is checked the same way in `GitLabCollector`.
+
 ## 4.3.6
 
 ### YAML inputs
