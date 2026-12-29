@@ -327,7 +327,27 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   control on its own. This is deliberate — before it existed, such a
   Statement was dropped with no trace at all.
 - Predicates that *are* modelled: SLSA provenance, SLSA VSA, the release
-  predicate, `svr/v0.2`, `test-result/v0.1`, and `vulns/v0.2`.
+  predicate, `svr/v0.2`, `test-result/v0.1`, `vulns/v0.2`, and an SBOM under
+  `https://cyclonedx.org/bom` or `https://spdx.dev/Document`, with or without a
+  version after it.
+- An SBOM in an attestation counts as the same SBOM in a file does. The subject of
+  its record is the first subject of the Statement, and the summary says that the
+  attestation was not verified. Nothing compares the subject with
+  `--artifact-digest`, so the SBOM of another artifact, such as a base image,
+  counts too, as it does when it is a file. That is why `vex` does not take the
+  `analysis` of a vulnerability from such an SBOM.
+- A VEX, a CBOM or a CycloneDX declaration can come under the predicate type of an
+  SBOM. One that lists no software stays a generic attestation, and the warning
+  gives the reason. A VEX that lists the affected components, or a CBOM that lists
+  libraries, looks like an SBOM, and counts as one.
+- An attested SBOM is not found in these files:
+  - the `attestations[]` response of a registry or of the GitHub API (see 7c), and
+    the output of `gh attestation verify --format json`. The file that
+    `gh attestation download` writes is read.
+  - the bundle with a `base64Signature` that `cosign attest-blob --bundle` writes
+    up to cosign 2. With `--new-bundle-format` its bundle is read.
+  - a file whose name does not end in `.json` or `.jsonl`, such as `.sigstore`.
+  - an attestation of an SBOM in SPDX tag-value or CycloneDX XML.
 - A Statement this tool wrote is never evidence, whatever its predicate and
   whatever envelope it comes in, even when a signer put the whole file inside
   another Statement. It carries the bundle or the verdict of a release, which
@@ -349,11 +369,6 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   annotation of the subject.
 - `enrich` can change the verdict of a bundle, and `timeVerified` in a VSA made
   after it is still the time of the evaluation.
-- **`spdx3/v0.1` is a known gap.** Its predicate is an SPDX 3 document
-  that should route to the SBOM parser, but `parse_sbom` reads from a
-  path rather than an in-memory document. Until that is reshaped, an
-  SPDX 3 Statement is ingested as a generic attestation: preserved, but
-  not parsed as an SBOM and not counted toward SBOM controls.
 - A DSSE-wrapped or Sigstore-bundled **VSA** also lands here rather than
   in the dedicated VSA parser, which reads raw Statements only. The
   evidence survives, but with less detail than an unwrapped VSA.

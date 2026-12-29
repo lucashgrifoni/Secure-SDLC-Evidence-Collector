@@ -86,8 +86,8 @@ the kind of evidence it supports:
 - `sbom` — a CycloneDX or SPDX document.
 - `sarif` — a SARIF log.
 - `attestation` — an in-toto Statement, bare or inside a DSSE envelope
-  or Sigstore bundle (SLSA provenance, VSA, release attestations, other
-  in-toto predicates).
+  or Sigstore bundle (SLSA provenance, VSA, SBOMs, release attestations,
+  other in-toto predicates).
 - `evidence` — anything else: tool-native JSON such as ZAP, Trivy or
   OSV-Scanner reports, package-registry attestation responses (a PyPI
   Integrity API provenance object, an npm or GitHub `attestations[]`

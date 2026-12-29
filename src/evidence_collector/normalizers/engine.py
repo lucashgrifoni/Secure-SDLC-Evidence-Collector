@@ -22,6 +22,7 @@ import logging
 import os
 import re
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -1167,6 +1168,54 @@ def _intoto_statement_shape(
     )
 
 
+def _normalize_attested_sbom(
+    parsed: ParsedIntotoStatement,
+    sbom: ParsedSbom,
+    release: ReleaseContext,
+    *,
+    artifact_root: str | None,
+) -> NormalizedEvidence:
+    """Build the record that the SBOM gets as a file of its own, and say where it came from.
+
+    The Statement around it was decoded, not verified. Its subject is the artifact of the
+    record, and the name that the SBOM has for itself goes into the metadata.
+    """
+    subject = parsed.subjects[0] if parsed.subjects else None
+    record = normalize_sbom(
+        replace(
+            sbom,
+            subject_ref=subject.name if subject else sbom.subject_ref,
+            # It can be the SBOM of a base image. `vex` would publish what its author says
+            # about a vulnerability as a statement about this release.
+            vulnerability_analyses=[],
+        ),
+        release,
+        artifact_root=artifact_root,
+    )
+    metadata: dict[str, Any] = {
+        **record.metadata,
+        "predicate_type": parsed.predicate_type,
+        "envelope": parsed.envelope,
+    }
+    summary = f"{record.summary}, from an unverified attestation"
+    if subject:
+        name = record.subject_ref
+        metadata["attested_subject"] = {"name": name, "digests": dict(subject.digests)}
+        if sbom.subject_ref:
+            metadata["sbom_subject"] = _strip_root(sbom.subject_ref, artifact_root)
+        others = len(parsed.subjects) - 1
+        summary += f" of {name}" + (f" and {others} more" if others else "")
+    return record.model_copy(
+        update={
+            "source": record.source.model_copy(update={"kind": "in-toto-sbom"}),
+            # The file is the envelope, not the SBOM.
+            "raw": _raw_ref(parsed.artifact, artifact_root),
+            "summary": summary,
+            "metadata": metadata,
+        }
+    )
+
+
 def normalize_intoto_statement(
     parsed: ParsedIntotoStatement,
     release: ReleaseContext,
@@ -1183,8 +1232,10 @@ def normalize_intoto_statement(
     a human decide what it is worth.
 
     Confidence is MEDIUM, not HIGH: unlike the dedicated parsers, nothing
-    here validated the predicate against its schema.
+    here validated the predicate against its schema. An SBOM has such a parser.
     """
+    if parsed.sbom is not None:
+        return _normalize_attested_sbom(parsed, parsed.sbom, release, artifact_root=artifact_root)
     evidence_type, status, source_kind, producer, summary = _intoto_statement_shape(parsed)
     subject_ref = (parsed.subject_name or release.artifact_digest or release.release_id)[:500]
     metadata: dict[str, Any] = {

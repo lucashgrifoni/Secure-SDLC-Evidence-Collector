@@ -212,6 +212,32 @@ A release that relied on one of these alone for SSDF-PW.7 or SSDF-PW.4 now shows
 control as missing. Add a scanner of the source code or of the dependencies. The ids of
 the SARIF records start with `iac-`.
 
+### SBOMs inside attestations
+
+A CycloneDX or SPDX document inside an in-toto attestation in `--artifacts-dir` is now
+recorded as an `sbom`. `cosign attest-blob --bundle`, `cosign download attestation`,
+`actions/attest` with `sbom-path`, `gh attestation download` and a local export of BuildKit
+give such files. They were a `generic_attestation` with the status `unknown`, which meets no
+control.
+
+- A release whose only SBOM is in an attestation can go from `not_ready` to `ready` or
+  `conditional`.
+- The record is the one that the SBOM gets as a file, but its subject is still the first
+  subject of the attestation. The name that the SBOM has for itself is in
+  `metadata.sbom_subject`. The id starts with `sbom-` where it started with `stmt-`, so a
+  bundle with such a file has another structural digest.
+- The signature is still not checked. The summary of the record says `from an unverified
+  attestation`, and the subject is not compared with `--artifact-digest`. The signed SBOM of
+  a base image counts too, so give only the attestations of the release.
+- A VEX, a CBOM or a CycloneDX declaration that lists no software stays a
+  `generic_attestation`, although it comes under the predicate type of an SBOM. The warning
+  now gives the reason. A CBOM that lists libraries too counts as an SBOM, as it does when it
+  is a file.
+- `vex` and `enrich` read the CVEs in such an SBOM. A release evaluated with
+  `--risk-mode epss-weighted` can become `not_ready` when `enrich` finds one of them in the
+  KEV catalog. `vex` does not take the `analysis` that the SBOM has for a CVE, which it does
+  take when the SBOM is a file.
+
 ## 4.3.6
 
 ### YAML inputs

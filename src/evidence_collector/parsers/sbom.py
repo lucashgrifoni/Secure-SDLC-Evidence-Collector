@@ -101,6 +101,32 @@ def looks_like_sbom(data: Any) -> bool:
     )
 
 
+def is_another_kind_of_bom(data: dict[str, Any]) -> bool:
+    """True for a VEX, a CBOM or a CycloneDX declaration that lists no software.
+
+    CycloneDX and SPDX 3 write these and an SBOM in one format, and in-toto gives all of
+    them one predicate type.
+    """
+    if is_spdx3(data):
+        elements = _spdx3_elements(data)
+        has_software = any(
+            _type_contains(element, "software_") or _type_contains(element, "Package")
+            for element in elements
+        )
+        has_other = _spdx3_profile_counts(elements).security_assessment_count > 0
+    else:
+        types = [component.get("type") for component in _cyclonedx_components(data)]
+        has_software = bool(data.get("services")) or any(
+            name != "cryptographic-asset" for name in types
+        )
+        # The only asset of a CBOM can be the subject of the document.
+        types.append((_subject_component(data) or {}).get("type"))
+        has_other = "cryptographic-asset" in types or any(
+            data.get(name) for name in ("vulnerabilities", "declarations")
+        )
+    return has_other and not has_software
+
+
 def _detect_format(data: dict[str, Any], path: Path) -> SbomFormat:
     if _is_cyclonedx(data):
         return "cyclonedx"
@@ -656,8 +682,13 @@ def _spdx_cisa_elements(data: dict[str, Any]) -> dict[str, bool]:
 
 
 def parse_sbom(path: str | Path) -> ParsedSbom:
-    artifact, data = read_json_artifact(path)
-    sbom_format = _detect_format(data, artifact.path)
+    return describe_sbom(*read_json_artifact(path))
+
+
+def describe_sbom(artifact: ParsedArtifact, data: dict[str, Any]) -> ParsedSbom:
+    """Describe the SBOM ``data``, which the file ``artifact`` is or carries."""
+    path = artifact.path
+    sbom_format = _detect_format(data, path)
 
     cve_ids: list[str] = []
     lifecycle_phases: list[str] = []
@@ -710,7 +741,8 @@ def parse_sbom(path: str | Path) -> ParsedSbom:
         format=sbom_format,
         spec_version=str(spec_version) if spec_version else None,
         component_count=component_count,
-        subject_ref=subject_ref,
+        # A blank name names nothing.
+        subject_ref=subject_ref if subject_ref and subject_ref.strip() else None,
         serial_number=str(serial_number) if serial_number else None,
         cve_ids=cve_ids,
         lifecycle_phases=lifecycle_phases,

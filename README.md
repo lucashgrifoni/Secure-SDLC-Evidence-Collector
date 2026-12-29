@@ -49,7 +49,7 @@ Drop `--attestations-dir` to see `not_ready` and the missing critical evidence. 
 
 ## What It Does
 
-- Reads SARIF from any scanner, native Trivy JSON, GitLab Security Reports, CycloneDX and SPDX SBOMs, OSV, JUnit, OWASP ZAP, and in-toto attestations (SLSA provenance, VSA, release attestations, PyPI and npm registry attestations).
+- Reads SARIF from any scanner, native Trivy JSON, GitLab Security Reports, CycloneDX and SPDX SBOMs, OSV, JUnit, OWASP ZAP, and in-toto attestations (SLSA provenance, VSA, SBOMs, release attestations, PyPI and npm registry attestations).
 - Reads approvals, rollback plans, threat models and other human evidence from YAML or JSON attestations.
 - Reads GitHub pull request approvals and workflow runs on request (`--pull-request`, `--workflow-run`).
 - Applies time-bound waivers with scope, owner and expiry, and keeps them visible in every output.

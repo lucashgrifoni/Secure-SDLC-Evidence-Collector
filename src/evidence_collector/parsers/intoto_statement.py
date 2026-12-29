@@ -20,6 +20,10 @@ and their shapes are stable:
 * ``vulns/v0.2`` — a vulnerability scan with scanner identity and
   findings. Lands as ``sca_scan``, so it flows through the same
   enrichment lane as OSV and Trivy output.
+* ``https://cyclonedx.org/bom`` and ``https://spdx.dev/Document``, with or
+  without a version. The SBOM parser reads the predicate as it reads a file,
+  and it lands as ``sbom``. A VEX, a CBOM or a CycloneDX declaration can come
+  under the same types. One that lists no software stays a generic attestation.
 
 **Everything else** becomes ``generic_attestation`` with the predicate
 type recorded verbatim, and the collector emits a warning naming the
@@ -30,12 +34,6 @@ was supplied and decide what it is worth.
 Predicates that already have a dedicated parser are deliberately *not*
 claimed here — see ``_is_claimed_elsewhere``.
 
-Known gap: ``spdx3/v0.1`` should route its predicate to the SBOM parser,
-but ``parse_sbom`` is path-based and reshaping it to accept an in-memory
-document is a change to the largest parser in the tree. Until then an
-SPDX 3 Statement is ingested as a generic attestation — recorded, not
-lost, but not parsed as an SBOM.
-
 Scope (see ``docs/limitations.md``): decoded, never verified.
 """
 
@@ -45,22 +43,29 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from evidence_collector.parsers._common import ParsedArtifact
+from evidence_collector.parsers._common import ParsedArtifact, ParseError
 from evidence_collector.parsers._intoto import (
+    Subject,
     file_has_statement,
-    first_subject_name,
+    named_subjects,
     read_statements,
 )
 from evidence_collector.parsers.intoto_provenance import SLSA_PROVENANCE_PREFIX
 from evidence_collector.parsers.release_attestation import RELEASE_PREDICATE_TYPES
+from evidence_collector.parsers.sbom import (
+    ParsedSbom,
+    describe_sbom,
+    is_another_kind_of_bom,
+    looks_like_sbom,
+)
 
 SVR_PREDICATE_TYPE = "https://in-toto.io/attestation/svr/v0.2"
 TEST_RESULT_PREDICATE_TYPE = "https://in-toto.io/attestation/test-result/v0.1"
 VULNS_PREDICATE_TYPE = "https://in-toto.io/attestation/vulns/v0.2"
 
-RECOGNIZED_PREDICATE_TYPES = frozenset(
-    {SVR_PREDICATE_TYPE, TEST_RESULT_PREDICATE_TYPE, VULNS_PREDICATE_TYPE}
-)
+# Written with a version or without: cosign writes the bare name, actions/attest
+# ``https://spdx.dev/Document/v2.3``, and in-toto lists ``https://cyclonedx.org/bom/v1``.
+SBOM_PREDICATE_TYPES = ("https://cyclonedx.org/bom", "https://spdx.dev/Document")
 
 # Qualitative severity words we accept from a vulns predicate. The spec
 # lets `severity.score` be either a word ("medium") or a number ("5.2"),
@@ -75,8 +80,9 @@ class ParsedIntotoStatement:
     artifact: ParsedArtifact
     predicate_type: str
     envelope: str
-    recognized: bool
-    subject_name: str | None = None
+    subjects: list[Subject] = field(default_factory=list)
+    # Why the predicate was not read. None when it was.
+    unread_reason: str | None = None
     # svr/v0.2
     verifier_id: str | None = None
     properties: list[str] = field(default_factory=list)
@@ -92,7 +98,17 @@ class ParsedIntotoStatement:
     scanner_version: str | None = None
     vuln_ids: list[str] = field(default_factory=list)
     findings_count: dict[str, int] = field(default_factory=dict)
+    # CycloneDX and SPDX
+    sbom: ParsedSbom | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def recognized(self) -> bool:
+        return self.unread_reason is None
+
+    @property
+    def subject_name(self) -> str | None:
+        return self.subjects[0].name if self.subjects else None
 
 
 def _optional_str(value: Any) -> str | None:
@@ -197,6 +213,20 @@ def _extract_vulns(predicate: dict[str, Any], parsed: ParsedIntotoStatement) -> 
     parsed.findings_count = counts
 
 
+def _is_sbom_type(predicate_type: str) -> bool:
+    return any(f"{predicate_type}/".startswith(f"{name}/") for name in SBOM_PREDICATE_TYPES)
+
+
+def _extract_sbom(predicate: dict[str, Any], parsed: ParsedIntotoStatement) -> None:
+    """Read the SBOM with the parser of the plain file. Raises ``ParseError`` if it is none."""
+    what = f"the {parsed.predicate_type} predicate"
+    if not looks_like_sbom(predicate):
+        raise ParseError(f"{what} is not a CycloneDX or SPDX document in JSON")
+    if is_another_kind_of_bom(predicate):
+        raise ParseError(f"{what} is a VEX, a CBOM or a declaration, and lists no software")
+    parsed.sbom = describe_sbom(parsed.artifact, predicate)
+
+
 def _build(
     artifact: ParsedArtifact,
     record: dict[str, Any],
@@ -216,8 +246,7 @@ def _build(
         artifact=artifact,
         predicate_type=predicate_type,
         envelope=envelope,
-        recognized=predicate_type in RECOGNIZED_PREDICATE_TYPES,
-        subject_name=first_subject_name(statement),
+        subjects=named_subjects(statement),
         raw=record,
     )
 
@@ -227,6 +256,13 @@ def _build(
         _extract_test_result(predicate, parsed)
     elif predicate_type == VULNS_PREDICATE_TYPE:
         _extract_vulns(predicate, parsed)
+    elif _is_sbom_type(predicate_type):
+        try:
+            _extract_sbom(predicate, parsed)
+        except ParseError as exc:
+            parsed.unread_reason = str(exc)
+    else:
+        parsed.unread_reason = f"unrecognized in-toto predicate {predicate_type}"
 
     return parsed
 

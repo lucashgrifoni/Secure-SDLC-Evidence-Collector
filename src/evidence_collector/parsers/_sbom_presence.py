@@ -442,7 +442,7 @@ def cisa_presence(
         put(
             "component_dependency_relationship",
             any(
-                r.get("relationshipType") in _SPDX2_OPERATIONAL_RELATIONSHIPS
+                str(r.get("relationshipType")) in _SPDX2_OPERATIONAL_RELATIONSHIPS
                 and _known(r.get("spdxElementId"))
                 and _known(r.get("relatedSpdxElement"))
                 for r in _objects(data.get("relationships"))

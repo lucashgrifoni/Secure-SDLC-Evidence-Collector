@@ -40,9 +40,11 @@ from typing import Any
 
 from evidence_collector.parsers._common import ParsedArtifact
 from evidence_collector.parsers._intoto import (
+    Subject,
     file_has_statement,
     first_subject_name,
     name_incomplete,
+    named_subjects,
     read_statements,
 )
 
@@ -57,14 +59,6 @@ RELEASE_PREDICATE_TYPES = frozenset(
 )
 
 
-@dataclass(frozen=True)
-class ReleaseAsset:
-    """One released file: its name and whatever digests were stated for it."""
-
-    name: str
-    digests: dict[str, str]
-
-
 @dataclass
 class ParsedReleaseAttestation:
     artifact: ParsedArtifact
@@ -73,7 +67,7 @@ class ParsedReleaseAttestation:
     envelope: str
     package_id: str | None = None
     subject_name: str | None = None
-    assets: list[ReleaseAsset] = field(default_factory=list)
+    assets: list[Subject] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -90,43 +84,6 @@ def file_has_release_attestation(path: Path) -> bool:
     JSON object, or any record of a JSONL). Used by the local collector for
     detection; never raises on an unreadable file."""
     return file_has_statement(path, _is_release_predicate)
-
-
-def _digests(entry: dict[str, Any]) -> dict[str, str]:
-    """Return the stated ``digest`` map, keeping only string values.
-
-    A non-string digest is dropped rather than coerced: carrying a malformed
-    hash into the evidence would make it look like a real binding.
-    """
-    digest = entry.get("digest")
-    if not isinstance(digest, dict):
-        return {}
-    return {
-        algorithm: value
-        for algorithm, value in digest.items()
-        if isinstance(algorithm, str) and isinstance(value, str) and value
-    }
-
-
-def _assets(statement: dict[str, Any]) -> list[ReleaseAsset]:
-    """Collect the released files from the Statement ``subject`` array.
-
-    Entries without a usable ``name`` are skipped; an asset stated without a
-    digest is still recorded, because its presence in the release is itself
-    the claim being made.
-    """
-    subjects = statement.get("subject")
-    if not isinstance(subjects, list):
-        return []
-    assets: list[ReleaseAsset] = []
-    for entry in subjects:
-        if not isinstance(entry, dict):
-            continue
-        name = _optional_str(entry.get("name"))
-        if name is None:
-            continue
-        assets.append(ReleaseAsset(name=name, digests=_digests(entry)))
-    return assets
 
 
 def parse_release_attestations(path: str | Path) -> list[ParsedReleaseAttestation]:
@@ -169,7 +126,7 @@ def parse_release_attestations(path: str | Path) -> list[ParsedReleaseAttestatio
                 package_id=_optional_str(predicate.get("packageId"))
                 or _optional_str(predicate.get("releaseId")),
                 subject_name=first_subject_name(statement),
-                assets=_assets(statement),
+                assets=named_subjects(statement),
                 raw=record,
             )
         )

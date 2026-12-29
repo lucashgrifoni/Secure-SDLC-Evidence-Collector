@@ -29,6 +29,7 @@ from __future__ import annotations
 import base64
 import binascii
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -321,14 +322,43 @@ def file_has_statement(path: Path, matches: PredicateMatcher) -> bool:
     return find_statement(records, matches) is not None
 
 
+@dataclass(frozen=True)
+class Subject:
+    """One artifact of a Statement: its name and whatever digests were stated for it."""
+
+    name: str
+    digests: dict[str, str]
+
+
+def _digests(entry: dict[str, Any]) -> dict[str, str]:
+    """Return the stated ``digest`` map, keeping only string values.
+
+    A non-string digest is dropped rather than coerced: carrying a malformed
+    hash into the evidence would make it look like a real binding.
+    """
+    digest = entry.get("digest")
+    if not isinstance(digest, dict):
+        return {}
+    return {
+        algorithm: value
+        for algorithm, value in digest.items()
+        if isinstance(algorithm, str) and isinstance(value, str) and value
+    }
+
+
+def named_subjects(statement: dict[str, Any]) -> list[Subject]:
+    """Return the entries of the ``subject`` array that have a name."""
+    entries = statement.get("subject")
+    if not isinstance(entries, list):
+        return []
+    return [
+        Subject(name=entry["name"], digests=_digests(entry))
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]
+    ]
+
+
 def first_subject_name(statement: dict[str, Any]) -> str | None:
     """Return the first non-empty ``subject[*].name``, or None."""
-    subjects = statement.get("subject")
-    if not isinstance(subjects, list):
-        return None
-    for entry in subjects:
-        if isinstance(entry, dict):
-            name = entry.get("name")
-            if isinstance(name, str) and name:
-                return name
-    return None
+    subjects = named_subjects(statement)
+    return subjects[0].name if subjects else None

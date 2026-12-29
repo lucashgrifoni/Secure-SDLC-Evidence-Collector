@@ -697,7 +697,7 @@ class LocalArtifactCollector:
                     self._record_skipped(report, parsed_rel.artifact)
                 intoto_found = True
             # Anything else that is still a valid in-toto Statement. Known
-            # predicates (SVR, test-result, vulns) map to a real evidence
+            # predicates (SBOM, SVR, test-result, vulns) map to a real evidence
             # type; an unknown one is recorded as a generic attestation with
             # a warning. Before this route existed such a Statement was
             # dropped silently — the user got a bundle with no trace of a
@@ -706,10 +706,9 @@ class LocalArtifactCollector:
                 for index, parsed_stmt in enumerate(parse_intoto_statements(file_path)):
                     if not parsed_stmt.recognized:
                         logger.warning(
-                            "Ingesting %s as a generic attestation: unrecognized in-toto "
-                            "predicate %s",
+                            "Ingesting %s as a generic attestation: %s",
                             file_path,
-                            parsed_stmt.predicate_type,
+                            parsed_stmt.unread_reason,
                         )
                     report.evidence.append(
                         normalize_intoto_statement(
