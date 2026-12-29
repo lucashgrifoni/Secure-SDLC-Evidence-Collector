@@ -181,6 +181,13 @@ the next run could take the result for an attestation of the artifact, and a
 artifacts, as the file itself is. With `--strict-inputs`, it ends the run with exit
 `3`. A release that counted on one can lose the control that it met.
 
+### Files with two attestations of one artifact
+
+`gh attestation download` writes one line for each attestation of an artifact. When the
+artifact was built twice, its two SLSA provenances had the same evidence id, and `run`
+ended with exit `3` and no bundle. Each one is now a record, and the id of the second
+ends in `-2`. Two release attestations of one subject had the same problem.
+
 ### Reports of IaC scanners
 
 These reports are now `iac_scan`:

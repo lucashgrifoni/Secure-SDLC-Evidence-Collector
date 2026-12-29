@@ -427,6 +427,52 @@ def test_two_statements_of_one_predicate_get_distinct_evidence_ids(tmp_path: Pat
     assert len(result.bundle.evidence) == 2
 
 
+def _build(run: int) -> dict[str, Any]:
+    statement = _provenance()
+    invocation = f"https://github.com/acme/demo/actions/runs/{run}"
+    statement["predicate"]["runDetails"]["metadata"] = {"invocationId": invocation}
+    return statement
+
+
+def _release_of(package: str) -> dict[str, Any]:
+    return _statement("https://in-toto.io/attestation/release/v0.2", {"purl": package})
+
+
+@pytest.mark.parametrize(
+    "attestations",
+    [
+        [_build(run=1), _build(run=2), _build(run=1)],
+        [_release_of("pkg:pypi/a@1"), _release_of("pkg:npm/a@1"), _release_of("pkg:pypi/a@1")],
+    ],
+    ids=["provenance", "release"],
+)
+def test_attestations_of_one_subject_get_distinct_evidence_ids(
+    tmp_path: Path, attestations: list[dict[str, Any]]
+) -> None:
+    """`gh attestation download` writes one line for each build of an artifact.
+
+    The lines of one artifact had the same id, so `run` ended without any report.
+    The line that repeats the first adds nothing.
+    """
+    from evidence_collector.application.orchestrator import run_pipeline
+    from evidence_collector.domain.models import Application
+
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    _jsonl(artifacts, attestations, "attestations.jsonl")
+
+    bundle = run_pipeline(
+        Application(name="demo", repository="acme/demo"),
+        _release(),
+        artifacts_dirs=[artifacts],
+        output_dir=tmp_path / "out",
+    ).bundle
+
+    first, second = (evidence.evidence_id for evidence in bundle.evidence)
+    assert second == f"{first}-2"
+    assert bundle.collection_errors == []
+
+
 def test_a_single_statement_keeps_the_evidence_id_it_had_before(tmp_path: Path) -> None:
     """Only the second and later Statements of a file take a position in their id.
 

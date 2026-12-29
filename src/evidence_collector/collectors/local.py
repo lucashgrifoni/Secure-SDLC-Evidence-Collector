@@ -208,6 +208,26 @@ def deduplicate_evidence(
     return [kept[key] for key in order] + collisions, errors
 
 
+def _with_own_ids(attestations: list[NormalizedEvidence]) -> list[NormalizedEvidence]:
+    """The attestations of one file, where two that differ never share an id.
+
+    The id comes from the file, the subject and the release, and `gh attestation download`
+    writes one line for each build of the same artifact. The first keeps the id that it has
+    alone in a file, and so does a line that repeats it, which stays a duplicate.
+    """
+    contents_of_id: dict[str, dict[str, int]] = {}
+    own = []
+    for attestation in attestations:
+        content = attestation.model_dump_json(exclude=_VOLATILE_EVIDENCE_FIELDS)
+        contents = contents_of_id.setdefault(attestation.evidence_id, {})
+        position = contents.setdefault(content, len(contents) + 1)
+        if position > 1:
+            new_id = f"{attestation.evidence_id}-{position}"
+            attestation = attestation.model_copy(update={"evidence_id": new_id})
+        own.append(attestation)
+    return own
+
+
 # What attestations and waivers are read from.
 _CONTROL_FILE_SUFFIXES = frozenset({".yaml", ".yml", ".json"})
 
@@ -651,6 +671,7 @@ class LocalArtifactCollector:
             # offered the file independently and both evidences are appended;
             # returning on the first match would silently drop the other.
             intoto_found = False
+            before = len(report.evidence)
             if _looks_like_provenance(file_path):
                 for parsed_prov in parse_provenances(file_path):
                     report.evidence.append(
@@ -695,6 +716,7 @@ class LocalArtifactCollector:
                     self._record_skipped(report, parsed_stmt.artifact)
                 intoto_found = True
             if intoto_found:
+                report.evidence[before:] = _with_own_ids(report.evidence[before:])
                 self._warn_own_outputs(file_path, count_own_outputs(file_path))
                 return
             if _looks_like_sbom(file_path):
