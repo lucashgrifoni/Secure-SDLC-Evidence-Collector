@@ -1207,6 +1207,14 @@ def _normalize_attested_sbom(
         summary += f" of {name}" + (f" and {others} more" if others else "")
     return record.model_copy(
         update={
+            # The record of an SBOM is a summary, and two SBOMs of one artifact can share it.
+            "evidence_id": _new_evidence_id(
+                "sbom",
+                parsed.artifact.integrity_hash,
+                record.subject_ref,
+                parsed.sbom_digest,
+                release.release_id,
+            ),
             "source": record.source.model_copy(update={"kind": "in-toto-sbom"}),
             # The file is the envelope, not the SBOM.
             "raw": _raw_ref(parsed.artifact, artifact_root),

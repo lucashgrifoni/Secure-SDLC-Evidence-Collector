@@ -155,6 +155,22 @@ def test_what_is_not_an_sbom_stays_a_generic_attestation(
     assert reason in caplog.text
 
 
+def test_an_sbom_that_python_reads_and_cannot_write_stays_a_generic_attestation(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python 3.14 reads 9,000 nested objects and writes 6,000."""
+    file = _write(tmp_path, _statement(CYCLONEDX, _sbom()))
+
+    def too_deep(*_: Any, **__: Any) -> str:
+        raise RecursionError
+
+    monkeypatch.setattr(json, "dumps", too_deep)
+    with caplog.at_level(logging.WARNING):
+        (record,) = _collect(tmp_path, file)
+    assert record.evidence_type is EvidenceType.GENERIC_ATTESTATION
+    assert "the https://cyclonedx.org/bom predicate is nested too deeply" in caplog.text
+
+
 @pytest.mark.parametrize("name", ["vex.sigstore.json", "cbom.sigstore.json"])
 def test_a_vex_or_a_cbom_is_not_an_sbom(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str
@@ -229,6 +245,15 @@ def test_one_sbom_attested_twice_in_a_file_gives_one_record(tmp_path: Path) -> N
     assert record.evidence_type is EvidenceType.SBOM
 
 
+def test_one_sbom_attested_in_two_files_gives_two_records(tmp_path: Path) -> None:
+    statement = _statement(CYCLONEDX, _sbom())
+    one, two = tmp_path / "one.json", tmp_path / "two.json"
+    one.write_text(json.dumps(statement), encoding="utf-8")
+    two.write_text(json.dumps(statement, indent=2), encoding="utf-8")
+    records = _collect(tmp_path, one, two)
+    assert len({record.evidence_id for record in records}) == 2
+
+
 def test_two_sboms_of_one_artifact_give_two_records(tmp_path: Path) -> None:
     """A build can write one for each package manager, with as many components in both."""
     npm, cargo = _sbom(), _sbom()
@@ -239,6 +264,18 @@ def test_two_sboms_of_one_artifact_give_two_records(tmp_path: Path) -> None:
     records = _collect(tmp_path, file)
     assert [record.subject_ref for record in records] == ["app.bin"] * 2
     assert len({record.metadata["sbom_subject"] for record in records}) == 2
+    assert len({record.evidence_id for record in records}) == 2
+
+
+def test_two_sboms_with_one_summary_give_two_records(tmp_path: Path) -> None:
+    """They have one name, as many components and no serial number, but other dependencies."""
+    first, second = _sbom(), _sbom()
+    for sbom in (first, second):
+        del sbom["serialNumber"]
+    second["components"][0]["name"] = "another"
+    statements = [_statement(CYCLONEDX, sbom) for sbom in (first, second, first)]
+    records = _collect(tmp_path, _write(tmp_path, *statements))
+    assert [record.evidence_type for record in records] == [EvidenceType.SBOM] * 2
     assert len({record.evidence_id for record in records}) == 2
 
 

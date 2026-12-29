@@ -39,6 +39,8 @@ Scope (see ``docs/limitations.md``): decoded, never verified.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -100,6 +102,8 @@ class ParsedIntotoStatement:
     findings_count: dict[str, int] = field(default_factory=dict)
     # CycloneDX and SPDX
     sbom: ParsedSbom | None = None
+    # Of the whole document. The rest of what is kept of an SBOM is a summary.
+    sbom_digest: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -224,6 +228,11 @@ def _extract_sbom(predicate: dict[str, Any], parsed: ParsedIntotoStatement) -> N
         raise ParseError(f"{what} is not a CycloneDX or SPDX document in JSON")
     if is_another_kind_of_bom(predicate):
         raise ParseError(f"{what} is a VEX, a CBOM or a declaration, and lists no software")
+    try:
+        document = json.dumps(predicate)
+    except RecursionError as exc:  # Python 3.14 reads deeper JSON than it writes
+        raise ParseError(f"{what} is nested too deeply") from exc
+    parsed.sbom_digest = hashlib.sha256(document.encode("utf-8")).hexdigest()
     parsed.sbom = describe_sbom(parsed.artifact, predicate)
 
 
