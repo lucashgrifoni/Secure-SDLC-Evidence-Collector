@@ -35,7 +35,7 @@ _OPTIONAL_WORDING: Final[dict[str, tuple[str, str]]] = {
         "set [muted]{dot} used by --pull-request and --workflow-run[/muted]",
         "not set [muted]{dot} --pull-request and --workflow-run call the API\n"
         f"{' ' * (len(INDENT_ITEM) + 2 + NAME_WIDTH)}"
-        "without it: rate limits, no private repositories[/muted]",
+        "without it: rate limits, no private repositories, reviews unknown[/muted]",
     ),
     "GitLab token": (
         "set [muted]{dot} only the library API reads it[/muted]",

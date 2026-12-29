@@ -34,7 +34,7 @@ they ship.
                              ▼
                   ┌─────────────────────┐
                   │  GitHub / GitLab    │  ← outbound HTTPS only
-                  │  REST APIs          │
+                  │  REST and GraphQL   │
                   └─────────────────────┘
 ```
 

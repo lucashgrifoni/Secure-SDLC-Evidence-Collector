@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+
 import httpx
 import pytest
 
@@ -11,6 +14,21 @@ from evidence_collector.domain.enums import EvidenceStatus, EvidenceType
 
 def _mock_transport(handler) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
+
+
+Answer = Callable[[httpx.Request], httpx.Response]
+
+
+def _all_can_write_but(*logins: str) -> Answer:
+    """What GitHub answers about the authors of the reviews that it is asked about."""
+    refused = {f"PRR_{login}" for login in logins}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked = json.loads(request.content)["variables"]["reviews"]
+        nodes = [{"authorCanPushToRepository": review not in refused} for review in asked]
+        return httpx.Response(200, json={"data": {"nodes": nodes}})
+
+    return answer
 
 
 @pytest.mark.unit
@@ -39,12 +57,14 @@ def test_collect_pull_request(sample_release) -> None:
                 200,
                 json=[
                     {
+                        "node_id": "PRR_bob",
                         "user": {"login": "bob"},
                         "state": "APPROVED",
                         "commit_id": "c" * 40,
                         "submitted_at": "2026-04-10T12:30:00Z",
                     },
                     {
+                        "node_id": "PRR_carol",
                         "user": {"login": "carol"},
                         "state": "APPROVED",
                         "commit_id": "c" * 40,
@@ -63,6 +83,8 @@ def test_collect_pull_request(sample_release) -> None:
                     }
                 ],
             )
+        if path == "/graphql":
+            return _all_can_write_but()(request)
         return httpx.Response(404, json={"message": "not found"})
 
     client = httpx.Client(
@@ -71,7 +93,7 @@ def test_collect_pull_request(sample_release) -> None:
     )
     try:
         collector = GitHubCollector(
-            config=GitHubCollectorConfig(repository="acme/payments-api", token=None),
+            config=GitHubCollectorConfig(repository="acme/payments-api", token="t"),
             release=sample_release,
             client=client,
         )
@@ -213,6 +235,7 @@ _PR_PATH = "/repos/acme/payments-api/pulls/200"
 
 def _review(login: str, state: str, commit_id: str, submitted_at: str) -> dict[str, object]:
     return {
+        "node_id": f"PRR_{login}",
         "user": {"login": login},
         "state": state,
         "commit_id": commit_id,
@@ -251,6 +274,9 @@ def _collect(
     sample_release,
     reviews_pages: list[list[dict[str, object]]],
     commits_pages: list[list[dict[str, object]]] | None = None,
+    *,
+    write_access: Answer | None = None,
+    token: str | None = "t",
 ):
     commit_pages = commits_pages or [[_commit("2026-04-10T12:00:00Z")]]
 
@@ -262,12 +288,14 @@ def _collect(
             return _paged(reviews_pages, path, request)
         if path == f"{_PR_PATH}/commits":
             return _paged(commit_pages, path, request)
+        if path == "/graphql":
+            return (write_access or _all_can_write_but())(request)
         return httpx.Response(404, json={"message": "not found"})
 
     client = httpx.Client(base_url=_API, transport=_mock_transport(handler))
     try:
         collector = GitHubCollector(
-            config=GitHubCollectorConfig(repository="acme/payments-api"),
+            config=GitHubCollectorConfig(repository="acme/payments-api", token=token),
             release=sample_release,
             client=client,
         )
@@ -292,12 +320,14 @@ def test_pr_merged_as_the_release_commit_is_recorded_as_bound(sample_release) ->
             return httpx.Response(
                 200, json=[_review("bob", "APPROVED", _HEAD, "2026-04-10T12:30:00Z")]
             )
+        if request.url.path == "/graphql":
+            return _all_can_write_but()(request)
         return httpx.Response(404, json={"message": "not found"})
 
     client = httpx.Client(base_url=_API, transport=_mock_transport(handler))
     try:
         evidence = GitHubCollector(
-            config=GitHubCollectorConfig(repository="acme/payments-api"),
+            config=GitHubCollectorConfig(repository="acme/payments-api", token="t"),
             release=sample_release,
             client=client,
         ).collect_pull_request(200)
@@ -411,6 +441,7 @@ def test_valid_approval_on_head_passes(sample_release) -> None:
 
 def _bot_review(login: str, state: str, commit_id: str) -> dict[str, object]:
     return {
+        "node_id": f"PRR_{login}",
         "user": {"login": login, "type": "Bot"},
         "state": state,
         "commit_id": commit_id,
@@ -546,3 +577,158 @@ def test_next_link_to_another_host_is_refused(sample_release) -> None:
             collector.collect_pull_request(200)
     finally:
         client.close()
+
+
+# An approval counts when its author can write to the repository, as in the rule of GitHub
+# for a required review.
+
+_BOB = _review("bob", "APPROVED", _HEAD, "2026-04-10T12:30:00Z")
+_MALLORY = _review("mallory", "APPROVED", _HEAD, "2026-04-10T12:40:00Z")
+_LEFT_OUT = {"ineligible_approvals", "unverified_approvals"}
+
+
+def _nobody_is_asked(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"there is nothing to ask here: {request.content!r}")
+
+
+@pytest.mark.unit
+def test_an_approval_by_an_account_that_cannot_write_does_not_count(
+    sample_release, caplog: pytest.LogCaptureFixture
+) -> None:
+    evidence = _collect(sample_release, [[_MALLORY]], write_access=_all_can_write_but("mallory"))
+
+    assert evidence.status == EvidenceStatus.FAILED
+    assert evidence.metadata["reviewers_approved"] == 0
+    assert evidence.metadata["last_approval_after_last_commit"] is False
+    assert evidence.metadata["ineligible_approvals"] == 1
+    assert "1 approval(s) by accounts that cannot write to the repository now" in evidence.summary
+    assert "PR #200: 1 approval(s) on the head commit came from accounts that cannot" in caplog.text
+
+
+@pytest.mark.unit
+def test_an_approval_by_an_account_that_can_write_counts_next_to_another(sample_release) -> None:
+    evidence = _collect(
+        sample_release, [[_MALLORY, _BOB]], write_access=_all_can_write_but("mallory")
+    )
+
+    assert evidence.status == EvidenceStatus.PASSED
+    assert evidence.metadata["reviewers_approved"] == 1
+    assert evidence.metadata["ineligible_approvals"] == 1
+
+
+@pytest.mark.unit
+def test_an_approval_that_counts_adds_no_key_and_no_warning(
+    sample_release, caplog: pytest.LogCaptureFixture
+) -> None:
+    evidence = _collect(sample_release, [[_BOB]])
+
+    assert evidence.status == EvidenceStatus.PASSED
+    assert not _LEFT_OUT & evidence.metadata.keys()
+    assert evidence.summary is not None
+    assert "not counted" not in evidence.summary
+    assert caplog.text == ""
+
+
+@pytest.mark.unit
+def test_a_bot_that_cannot_write_is_not_among_the_bot_approvals(sample_release) -> None:
+    bot = _bot_review("lint[bot]", "APPROVED", _HEAD)
+    evidence = _collect(sample_release, [[bot]], write_access=_all_can_write_but("lint[bot]"))
+
+    assert evidence.status == EvidenceStatus.FAILED
+    assert evidence.metadata["ineligible_approvals"] == 1
+    assert "bot_approvals" not in evidence.metadata
+
+
+@pytest.mark.unit
+def test_a_change_request_blocks_whoever_made_it(sample_release) -> None:
+    refusal = _review("mallory", "CHANGES_REQUESTED", _HEAD, "2026-04-10T12:40:00Z")
+    evidence = _collect(
+        sample_release, [[_BOB, refusal]], write_access=_all_can_write_but("mallory")
+    )
+
+    assert evidence.status == EvidenceStatus.FAILED
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        ({"errors": [{"message": "Field 'x' doesn't exist"}]}, "Field 'x' doesn't exist"),
+        ({"data": None, "errors": [{"message": "API rate limit exceeded"}]}, "rate limit"),
+        ({"data": {"nodes": [None]}, "errors": [{"message": "Could not resolve"}]}, "resolve"),
+        ({"data": {"nodes": []}}, "it gave no reason"),
+        ({}, "it gave no reason"),
+    ],
+)
+def test_an_answer_that_does_not_say_who_can_write_leaves_the_review_unknown(
+    sample_release, caplog: pytest.LogCaptureFixture, answer: dict[str, object], reason: str
+) -> None:
+    evidence = _collect(
+        sample_release, [[_BOB]], write_access=lambda _: httpx.Response(200, json=answer)
+    )
+
+    assert evidence.status == EvidenceStatus.UNKNOWN
+    assert evidence.metadata["reviewers_approved"] == 0
+    assert evidence.metadata["unverified_approvals"] == 1
+    assert "1 approval(s) by accounts whose write access is not known" in evidence.summary
+    assert reason in caplog.text
+
+
+@pytest.mark.unit
+def test_without_a_token_the_review_is_unknown_and_nobody_is_asked(
+    sample_release, caplog: pytest.LogCaptureFixture
+) -> None:
+    evidence = _collect(sample_release, [[_BOB]], write_access=_nobody_is_asked, token=None)
+
+    assert evidence.status == EvidenceStatus.UNKNOWN
+    assert evidence.metadata["unverified_approvals"] == 1
+    assert "GITHUB_TOKEN is not set" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("token", ["t", None])
+def test_a_pull_request_with_no_approval_on_the_head_asks_nothing(
+    sample_release, token: str | None
+) -> None:
+    stale = _review("bob", "APPROVED", _OLD, "2026-04-10T12:30:00Z")
+    missing = _collect(sample_release, [[]], write_access=_nobody_is_asked, token=token)
+    failed = _collect(sample_release, [[stale]], write_access=_nobody_is_asked, token=token)
+
+    assert (missing.status, failed.status) == (EvidenceStatus.MISSING, EvidenceStatus.FAILED)
+    assert not _LEFT_OUT & (missing.metadata.keys() | failed.metadata.keys())
+
+
+@pytest.mark.unit
+def test_a_question_that_github_refuses_ends_the_run(sample_release) -> None:
+    with pytest.raises(OSError, match=r"write access of the reviewers of pull request 200 .* 502"):
+        _collect(sample_release, [[_BOB]], write_access=lambda _: httpx.Response(502))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("api_base", "asked"),
+    [
+        ("https://api.github.com", "https://api.github.com/graphql"),
+        ("https://api.acme.ghe.com/", "https://api.acme.ghe.com/graphql"),
+        ("https://github.acme.example/api/v3", "https://github.acme.example/api/graphql"),
+        ("https://github.acme.example/api/v3/", "https://github.acme.example/api/graphql"),
+    ],
+)
+def test_the_question_goes_to_the_graphql_api_of_the_same_server(
+    sample_release, api_base: str, asked: str
+) -> None:
+    posted: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posted.append(str(request.url))
+            return _all_can_write_but()(request)
+        reviews = request.url.path.endswith("/reviews")
+        return httpx.Response(200, json=[_BOB] if reviews else _pr_payload())
+
+    with httpx.Client(base_url=api_base, transport=_mock_transport(handler)) as client:
+        config = GitHubCollectorConfig("acme/payments-api", token="t")
+        evidence = GitHubCollector(config, sample_release, client=client).collect_pull_request(200)
+
+    assert evidence.status == EvidenceStatus.PASSED
+    assert posted == [asked]

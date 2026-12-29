@@ -271,6 +271,24 @@ software. It no longer does:
   Up to 4.3.6 the message could show a part of the password.
 - `GITLAB_TOKEN` is checked the same way in `GitLabCollector`.
 
+### Who approved a pull request
+
+`run --pull-request` counts an approval only when its author can write to the repository
+now. Up to 4.3.6 it counted the approval of any account.
+
+- When no other approval is left, the record is `failed`. A release that relied on it
+  becomes `not_ready` with the default catalog, exit `2`. The number is in
+  `ineligible_approvals`, and the log says it.
+- If such a review is enough for your project, record it in a `code_review` attestation.
+- GitHub says who can write only to a caller with a token. Without `GITHUB_TOKEN` a review
+  that passed before is `unknown`, which meets no control. The GitHub Action always passes
+  a token.
+- The question is one more request, to the GraphQL API of GitHub. If GitHub refuses it or
+  does not answer, the run exits `3`. If GitHub answers and does not say who can write, the
+  review is `unknown` and the approvals are in `unverified_approvals`.
+
+A review with enough approvals by accounts that can write has the same record as before.
+
 ## 4.3.6
 
 ### YAML inputs

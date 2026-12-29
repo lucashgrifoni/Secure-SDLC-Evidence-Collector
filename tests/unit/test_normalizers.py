@@ -196,6 +196,35 @@ def test_normalize_pr_metadata_outstanding_change_request_fails(sample_release) 
     assert evidence.status == EvidenceStatus.FAILED
 
 
+@pytest.mark.parametrize(
+    ("approved", "required", "unverified", "changes", "expected"),
+    [
+        (0, 1, 1, 0, EvidenceStatus.UNKNOWN),
+        (1, 2, 1, 0, EvidenceStatus.UNKNOWN),
+        (1, 1, 1, 0, EvidenceStatus.PASSED),
+        (0, 2, 1, 0, EvidenceStatus.FAILED),
+        (0, 1, 1, 1, EvidenceStatus.FAILED),
+    ],
+)
+def test_a_review_is_unknown_only_when_the_unverified_approvals_would_decide(
+    sample_release,
+    approved: int,
+    required: int,
+    unverified: int,
+    changes: int,
+    expected: EvidenceStatus,
+) -> None:
+    payload = {
+        "number": 188,
+        "reviewers_required": required,
+        "reviewers_approved": approved,
+        "last_approval_after_last_commit": approved > 0,
+        "changes_requested": changes,
+        "unverified_approvals": unverified,
+    }
+    assert normalize_pr_metadata(payload, sample_release).status == expected
+
+
 def test_normalize_workflow_run_success(sample_release) -> None:
     evidence = normalize_workflow_run(
         {

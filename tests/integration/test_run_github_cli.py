@@ -42,8 +42,14 @@ _APPROVED_PULL: dict[str, Any] = {
         "requested_reviewers": [],
     },
     f"{_PULL}/reviews": [
-        {"user": {"login": "bob", "type": "User"}, "state": "APPROVED", "commit_id": _HEAD}
+        {
+            "node_id": "PRR_1",
+            "user": {"login": "bob", "type": "User"},
+            "state": "APPROVED",
+            "commit_id": _HEAD,
+        }
     ],
+    "/graphql": {"data": {"nodes": [{"authorCanPushToRepository": True}]}},
 }
 
 
@@ -77,12 +83,16 @@ def tokens_sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str | None]]:
 
     class GitHubServer(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"] or 0))
             sent.append(self.headers["Authorization"])
             body = json.dumps(_APPROVED_PULL[self.path.partition("?")[0]]).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            self.do_GET()
 
         def log_message(self, *_: object) -> None:
             pass
@@ -136,6 +146,35 @@ def test_an_approved_pull_request_makes_the_release_ready(
     (review,) = _records(tmp_path, "code_review")
     assert (review["status"], review["subject_ref"]) == ("passed", "PR-200")
     assert review["metadata"]["reviewers_approved"] == 1
+
+
+@pytest.mark.integration
+def test_an_account_that_cannot_write_does_not_approve_a_release(
+    run: Run, github: GitHub, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    github["/graphql"] = httpx.Response(
+        200, json={"data": {"nodes": [{"authorCanPushToRepository": False}]}}
+    )
+    assert run("--pull-request", "200")[0] == 2
+    (review,) = _records(tmp_path, "code_review")
+    assert review["status"] == "failed"
+    assert "1 approval(s) by accounts that cannot write to the repository now" in review["summary"]
+    assert "1 approval(s) on the head commit came from accounts that cannot write" in caplog.text
+
+
+@pytest.mark.integration
+def test_without_a_token_the_review_is_unknown(
+    run: Run,
+    github: GitHub,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.delenv("GITHUB_TOKEN")
+    assert run("--pull-request", "200")[0] == 2
+    (review,) = _records(tmp_path, "code_review")
+    assert review["status"] == "unknown"
+    assert "GITHUB_TOKEN is not set" in caplog.text
 
 
 @pytest.mark.integration
@@ -232,7 +271,7 @@ def test_the_blanks_around_a_token_are_not_sent(
     code, out, err = run("--pull-request", "200", before=("--verbose",))
     assert _TOKEN not in out + err
     assert code == 0
-    assert tokens_sent == [f"Bearer {_TOKEN}"] * 2
+    assert tokens_sent == [f"Bearer {_TOKEN}"] * 3
 
 
 @pytest.mark.integration
@@ -240,8 +279,8 @@ def test_a_token_of_blanks_only_is_no_token(
     run: Run, tokens_sent: list[str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", " \n")
-    assert run("--pull-request", "200")[0] == 0
-    assert tokens_sent == [None] * 2
+    assert run("--pull-request", "200")[0] == 2
+    assert tokens_sent == [None] * 2  # and the GraphQL API is not asked
 
 
 @pytest.mark.integration

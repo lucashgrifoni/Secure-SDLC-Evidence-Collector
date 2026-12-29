@@ -38,14 +38,22 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_API = "https://api.github.com"
 
+# Only the GraphQL API says who can write. The `author_association` of the REST API does not:
+# a private member of the organization is a CONTRIBUTOR there, and a MEMBER may only read.
+_WRITE_ACCESS = """
+query($reviews: [ID!]!) {
+  nodes(ids: $reviews) { ... on PullRequestReview { authorCanPushToRepository } }
+}
+"""
+
 
 @dataclass
 class GitHubCollectorConfig:
     """Configuration for the GitHub collector.
 
     Token must never be None for private repositories. For public
-    repositories the token is optional but strongly recommended due to
-    unauthenticated rate limits.
+    repositories it is optional, but without it the rate limit is low and a
+    review is unknown, because GitHub does not say who can write.
     """
 
     repository: str
@@ -76,6 +84,7 @@ class GitHubCollector:
     ) -> None:
         self._config = config
         self._release = release
+        self._token = checked_token("GITHUB_TOKEN", config.token)
         self._owned_client = client is None
         self._client = client or api_client(config.api_base, self._default_headers())
 
@@ -85,8 +94,8 @@ class GitHubCollector:
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": self._config.user_agent,
         }
-        if token := checked_token("GITHUB_TOKEN", self._config.token):
-            headers["Authorization"] = f"Bearer {token}"
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
         return headers
 
     def close(self) -> None:
@@ -134,7 +143,10 @@ class GitHubCollector:
         )
 
         head_sha = (pr_payload.get("head") or {}).get("sha")
-        approvers, stale_approvals, changes_requested = _review_decisions(reviews_payload, head_sha)
+        approvals, stale_approvals, changes_requested = _review_decisions(reviews_payload, head_sha)
+        with self._reading(f"the write access of the reviewers of pull request {pull_number}"):
+            can_write, problem = self._write_access(approvals)
+        approvers = {login for login in approvals if can_write[login]}
         reviewers_approved = len(approvers)
         # The field name predates commit binding. It now means "at least one
         # counted approval was given on the PR head commit"; commit dates are
@@ -159,7 +171,29 @@ class GitHubCollector:
             "collected_at": datetime.now(tz=UTC).isoformat(),
         }
         _note_bot_approvals(payload, approvers, reviews_payload)
+        _note_approvals_left_out(payload, list(can_write.values()), problem)
         return normalize_pr_metadata(payload, self._release)
+
+    def _write_access(self, approvals: dict[str, str]) -> tuple[dict[str, bool | None], str]:
+        """Return whether each author of ``approvals`` can write to the repository now.
+
+        A value is None when GitHub does not say, and the text is its reason.
+        """
+        unknown = dict.fromkeys(approvals)
+        if not approvals:
+            return unknown, ""
+        if not self._token:
+            return unknown, "GITHUB_TOKEN is not set"
+        # GitHub Enterprise Server has it at /api/graphql, next to the REST API at /api/v3.
+        address = self._client.base_url.join("../graphql")
+        question = {"query": _WRITE_ACCESS, "variables": {"reviews": list(approvals.values())}}
+        response = self._client.post(address, json=question)
+        response.raise_for_status()
+        answer = response.json()
+        nodes = (answer.get("data") or {}).get("nodes") or []
+        said = [(node or {}).get("authorCanPushToRepository") for node in nodes]
+        errors = answer.get("errors") or [{"message": "it gave no reason"}]
+        return unknown | dict(zip(approvals, said, strict=False)), str(errors[0].get("message"))
 
     def collect_workflow_run(self, run_id: int) -> NormalizedEvidence:
         owner_repo = self._config.repository
@@ -213,8 +247,10 @@ def _message(response: httpx.Response) -> str:
 _DECISIVE_STATES = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
 
 
-def _review_decisions(reviews: list[Any], head_sha: str | None) -> tuple[set[str], int, int]:
-    """Return (approvers on head, stale approvals, outstanding change requests).
+def _review_decisions(reviews: list[Any], head_sha: str | None) -> tuple[dict[str, str], int, int]:
+    """Return (approvals on head, stale approvals, outstanding change requests).
+
+    The approvals are the ids of the reviews by the login of their author.
 
     GitHub lists reviews in chronological order, so the last decisive review
     of each reviewer is their current decision. An approval counts only when
@@ -227,7 +263,7 @@ def _review_decisions(reviews: list[Any], head_sha: str | None) -> tuple[set[str
         login = (review.get("user") or {}).get("login")
         if isinstance(login, str) and login:
             latest[login] = review
-    approvers: set[str] = set()
+    approvals: dict[str, str] = {}
     stale = 0
     changes_requested = 0
     for login, review in latest.items():
@@ -236,10 +272,10 @@ def _review_decisions(reviews: list[Any], head_sha: str | None) -> tuple[set[str
             changes_requested += 1
         elif state == "APPROVED":
             if head_sha and review.get("commit_id") == head_sha:
-                approvers.add(login)
+                approvals[login] = str(review.get("node_id"))
             else:
                 stale += 1
-    return approvers, stale, changes_requested
+    return approvals, stale, changes_requested
 
 
 def _bot_logins(reviews: list[Any]) -> set[str]:
@@ -276,3 +312,30 @@ def _note_bot_approvals(payload: dict[str, Any], approvers: set[str], reviews: l
         bot_approvals,
         len(approvers),
     )
+
+
+def _note_approvals_left_out(
+    payload: dict[str, Any], can_write: list[bool | None], problem: str
+) -> None:
+    """Record the approvals that do not count because of who gave them, and warn.
+
+    A key exists only when there is such an approval, so every other bundle
+    keeps its digest.
+    """
+    if ineligible := can_write.count(False):
+        payload["ineligible_approvals"] = ineligible
+        logger.warning(
+            "PR #%s: %d approval(s) on the head commit came from accounts that cannot write to "
+            "the repository now. They are not counted.",
+            payload["number"],
+            ineligible,
+        )
+    if unverified := can_write.count(None):
+        payload["unverified_approvals"] = unverified
+        logger.warning(
+            "PR #%s: %d approval(s) on the head commit are not counted, because GitHub did not "
+            "say whether their accounts can write to the repository (%s).",
+            payload["number"],
+            unverified,
+            problem,
+        )

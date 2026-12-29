@@ -185,9 +185,21 @@ context, CR26 source versions, catalog changes and output-lock recovery.
   `head_sha` and `changes_requested`. The metadata key
   `last_approval_after_last_commit` keeps its name and now means "at
   least one counted approval is on the head commit".
-- Required-reviewer policies on protected branches, CODEOWNERS and
-  reviewer eligibility (write access) are not checked. The required count
-  is the number of still-requested reviewers, with a floor of one.
+- An approval counts only when its author can write to the repository, as in
+  the rule of GitHub for a required review. The others are counted in
+  `ineligible_approvals`. GitHub answers this only to a caller with a token.
+  Without `GITHUB_TOKEN`, or when GitHub does not say, the approvals are in
+  `unverified_approvals`. When they would decide, the review is `unknown`,
+  which meets no control.
+- GitHub says who can write now, not who could at the time of the approval.
+  The approval of an account that lost its access since then no longer
+  counts, and in an archived repository no approval does. Collect the
+  evidence when you make the release.
+- A change request blocks the review whoever made it. A maintainer can
+  dismiss it on GitHub.
+- The rules of a protected branch and CODEOWNERS are not checked. The
+  required count is the number of still-requested reviewers, with a floor
+  of one.
 - GitLab does not bind an approval to a commit in its REST API, so a
   commit-bound rule like GitHub's is not possible there. The collector
   compares the latest approval timestamp in `/merge_requests/:iid/approvals`

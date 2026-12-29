@@ -125,6 +125,10 @@ sdlc-evidence run \
   --output-dir output
 ```
 
+A review needs `GITHUB_TOKEN`, also in a public repository. Without it GitHub does not
+say who can write to the repository, and a review with an approval is `unknown`, which
+meets no control.
+
 The GitHub collector never logs tokens and reads them from environment only.
 
 `--workflow-run` evidence passes only when that run concluded with

@@ -78,7 +78,8 @@ def doctor_checks() -> list[CheckResult]:
             "GitHub token (optional)",
             "present (used by run --pull-request/--workflow-run)",
             "absent (run --pull-request/--workflow-run call the GitHub API "
-            "unauthenticated: rate-limited, and private repositories return 404)",
+            "unauthenticated: rate-limited, private repositories return 404, and a "
+            "review is unknown)",
         ),
         (
             "GITLAB_TOKEN",

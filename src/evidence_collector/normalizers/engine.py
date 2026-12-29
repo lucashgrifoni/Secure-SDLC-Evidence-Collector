@@ -1797,7 +1797,10 @@ def normalize_pr_metadata(
     `reviewers_approved`, `last_approval_after_last_commit`, `html_url`,
     `merged`, `base`, `head`, `title`, `author`. Optional: `head_sha`,
     `merge_commit_sha`, `squash_commit_sha`, `stale_approvals`,
-    `changes_requested`.
+    `changes_requested`, `ineligible_approvals`, `unverified_approvals`.
+
+    When the approvals that nobody could check would decide, the status is
+    UNKNOWN, which meets no control.
 
     ``metadata.release_commit_match`` records whether the PR head or its
     merge commit is the release commit (``None`` when no SHA was reported).
@@ -1812,10 +1815,16 @@ def normalize_pr_metadata(
     # an older commit, and reviewers whose current decision is a change request.
     stale_approvals = int(payload.get("stale_approvals", 0) or 0)
     changes_requested = int(payload.get("changes_requested", 0) or 0)
+    # Approvals that ``reviewers_approved`` leaves out: the author cannot write to the
+    # repository, or nobody could tell.
+    ineligible = int(payload.get("ineligible_approvals", 0) or 0)
+    unverified = int(payload.get("unverified_approvals", 0) or 0)
     status: EvidenceStatus
     if approved >= required and after_last_commit and changes_requested == 0:
         status = EvidenceStatus.PASSED
-    elif approved > 0 or stale_approvals > 0 or changes_requested > 0:
+    elif unverified and approved + unverified >= required and changes_requested == 0:
+        status = EvidenceStatus.UNKNOWN
+    elif approved or stale_approvals or changes_requested or ineligible or unverified:
         status = EvidenceStatus.FAILED
     else:
         status = EvidenceStatus.MISSING
@@ -1830,6 +1839,16 @@ def normalize_pr_metadata(
         if match is False
         else ""
     )
+    left_out = ""
+    if ineligible:
+        left_out += (
+            f"; not counted: {ineligible} approval(s) by accounts "
+            "that cannot write to the repository now"
+        )
+    if unverified:
+        left_out += (
+            f"; not counted: {unverified} approval(s) by accounts whose write access is not known"
+        )
     subject_ref = f"PR-{payload.get('number', '?')}"
     pr_digest_key = f"{payload.get('number', '?')}|{payload.get('html_url', '')}"
     collected_at = payload.get("collected_at")
@@ -1857,7 +1876,7 @@ def normalize_pr_metadata(
         collected_at=collected_at_dt,
         summary=(
             f"PR {subject_ref}: {approved}/{required} approvals, "
-            f"last_approval_after_last_commit={after_last_commit}{binding}"
+            f"last_approval_after_last_commit={after_last_commit}{left_out}{binding}"
         ),
         metadata={**payload, "release_commit_match": match},
     )

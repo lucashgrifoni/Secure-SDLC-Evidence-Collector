@@ -141,6 +141,9 @@ on:
 On a tag push, either look the merged PR number up yourself and pass it, or
 record the review in a `code_review` attestation.
 
+An approval counts when it was given on the last commit of the pull request by an
+account that can write to the repository.
+
 ## Inputs
 
 | Input | Required | Default | Notes |
