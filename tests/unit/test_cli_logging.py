@@ -9,7 +9,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from evidence_collector.cli._logging import configure_logging
+from evidence_collector.cli._logging import configure_logging, without_collector_warnings
 from evidence_collector.cli._state import set_json_logs
 
 
@@ -71,3 +71,19 @@ def test_leaving_json_mode_removes_the_handler(plain_root: io.StringIO) -> None:
     assert not [h for h in package.handlers if h.formatter is not None]
     package.warning("back on the root")
     assert "back on the root" in plain_root.getvalue()
+
+
+@pytest.mark.parametrize("reader", ["collectors.local", "normalizers.engine", "parsers._common"])
+def test_a_command_that_reads_files_again_repeats_no_warning(
+    reader: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    logger = logging.getLogger(f"evidence_collector.{reader}")
+    writer = logging.getLogger("evidence_collector.exporters._atomic")
+
+    with without_collector_warnings():
+        logger.warning("said by run")
+        logger.error("an error")
+        writer.warning("about the archive")
+    logger.warning("after it")
+
+    assert caplog.messages == ["an error", "about the archive", "after it"]

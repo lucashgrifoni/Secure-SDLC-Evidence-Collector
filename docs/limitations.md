@@ -490,7 +490,8 @@ not care which you choose.
 is not clean, a rule about secrets with a result, a failed JUnit case about secrets,
 and results from an unknown scanner. It also leaves out an attestation of a type that
 it does not know, and a file that the collector could not read in full. A result that
-somebody accepted counts too, because the report still quotes it.
+somebody accepted counts too, because the report still quotes it. `pack` reads each file
+again to decide this, so the version that made the bundle does not matter.
 
 `pack` looks for these words, in upper or lower case, in the id, name, title, tags and
 CWE of a rule. In a JUnit report it looks in the name and class of a case that failed,

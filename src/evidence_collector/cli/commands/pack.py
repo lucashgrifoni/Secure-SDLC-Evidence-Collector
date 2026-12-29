@@ -22,7 +22,7 @@ from evidence_collector.application.evidence_pack import Release, can_be_packed,
 from evidence_collector.cli._bundle_io import read_bundle_or_exit
 from evidence_collector.cli._errors import error_console, error_detail, report_error
 from evidence_collector.cli._exit_codes import EXIT_INPUT_ERROR
-from evidence_collector.cli._logging import emit_event
+from evidence_collector.cli._logging import emit_event, without_collector_warnings
 from evidence_collector.cli._state import console, is_json_logs
 from evidence_collector.cli._text import escape
 from evidence_collector.domain.models import EvidenceBundle
@@ -106,7 +106,8 @@ def register(app: typer.Typer) -> None:
             reports = read_reports(bundle_path.parent)
             not_compared = _compare(bundle_path, source.bundle, reports, artifact_root)
             release = Release(bundle_path, source, reports, artifact_root, raw_files)
-            pack = write_pack(output, release, wanted)
+            with without_collector_warnings():
+                pack = write_pack(output, release, wanted)
         except (OSError, ParseError) as exc:
             reason = f"No archive was written. {error_detail(exc)}"
             _fail(bundle_path, reason, error_type=type(exc).__name__)

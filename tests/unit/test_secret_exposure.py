@@ -10,13 +10,18 @@ from typing import Any
 import pytest
 
 from evidence_collector.application.secret_exposure import reason_to_leave_out
+from evidence_collector.collectors.local import LocalCollectionReport
 
 _LEAK = "Insufficiently Protected Credentials in Requests"
 
 
+def _reason(content: bytes, path: Path) -> str | None:
+    """Why the content alone, without a record of the scan, is a reason."""
+    return reason_to_leave_out([], LocalCollectionReport(), content, path)
+
+
 def _is_left_out(report: dict[str, Any]) -> bool:
-    """Whether the findings alone, without the record of the scan, are a reason."""
-    return reason_to_leave_out([], json.dumps(report).encode(), Path("report.json")) is not None
+    return _reason(json.dumps(report).encode(), Path("report.json")) is not None
 
 
 def _run(result: dict[str, Any], *rules: dict[str, Any], extension: bool = False) -> dict[str, Any]:
@@ -114,17 +119,6 @@ def test_where_a_sarif_result_names_its_rule(run: dict[str, Any]) -> None:
     assert _is_left_out(_sarif(_run({"ruleId": "sql-injection"}), run))
 
 
-def test_the_json_of_an_unknown_scanner_is_left_out_when_it_has_results() -> None:
-    """Up to 4.3.6 `run` recorded these files as clean reports of OSV-Scanner."""
-    folder = Path("tests/fixtures/real/bandit")
-    found, clean = ((folder / name).read_bytes() for name in ("bandit.json", "bandit-clean.json"))
-
-    assert reason_to_leave_out([], found, Path("report.json")) == (
-        "an unknown scanner wrote it and it has results, so it can quote a secret"
-    )
-    assert reason_to_leave_out([], clean, Path("report.json")) is None
-
-
 @pytest.mark.parametrize(
     ("case", "left_out"),
     [
@@ -142,7 +136,7 @@ def test_the_json_of_an_unknown_scanner_is_left_out_when_it_has_results() -> Non
 def test_only_a_failed_case_of_a_junit_report_names_a_rule(case: str, left_out: bool) -> None:
     report = f"<testsuites><testsuite><testcase {case}</testcase></testsuite></testsuites>"
 
-    assert bool(reason_to_leave_out([], report.encode(), Path("junit.xml"))) is left_out
+    assert bool(_reason(report.encode(), Path("junit.xml"))) is left_out
 
 
 @pytest.mark.parametrize(("failure", "left_out"), [("<failure/>", True), ("", False)])
@@ -152,25 +146,13 @@ def test_a_failed_case_of_a_suite_with_the_name_of_a_rule(failure: str, left_out
     suite = f'<testsuite name="Potential hardcoded credentials">{case}</testsuite>'
     report = f'<testsuites><testsuite name="Errors unhandled"/>{suite}</testsuites>'
 
-    assert bool(reason_to_leave_out([], report.encode(), Path("gosec.xml"))) is left_out
+    assert bool(_reason(report.encode(), Path("gosec.xml"))) is left_out
 
 
 def test_a_file_that_is_neither_json_nor_xml_names_no_rule() -> None:
     lines = b'{"entry_type": "eval", "detector": "secret"}\n{"entry_type": "eval"}\n'
 
-    assert reason_to_leave_out([], lines, Path("garak.report.jsonl")) is None
-
-
-@pytest.mark.parametrize(
-    "results",
-    [
-        [{"packages": [{"vulnerabilities": [{"id": "GHSA-x84v-xcm2-53pg", "summary": _LEAK}]}]}],
-        {"version": 3, "results": [{"success": True}]},
-    ],
-    ids=["OSV-Scanner", "promptfoo"],
-)
-def test_a_report_with_results_that_the_collector_reads_is_packed(results: object) -> None:
-    assert not _is_left_out({"results": results})
+    assert _reason(lines, Path("garak.report.jsonl")) is None
 
 
 @pytest.mark.parametrize("rule_id", ["SNYK-PYTHON-REQUESTS-72435", "PYSEC-2018-28", "GMS-2018-1"])
@@ -286,5 +268,5 @@ def test_a_suite_with_thousands_of_failed_cases_is_searched_once() -> None:
     report = f"<testsuite name='{_LONG}'>{cases}</testsuite>".encode()
 
     start = time.perf_counter()
-    assert reason_to_leave_out([], report, Path("junit.xml")) is None
+    assert _reason(report, Path("junit.xml")) is None
     assert time.perf_counter() - start < 5

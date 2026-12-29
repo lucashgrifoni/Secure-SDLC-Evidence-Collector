@@ -19,9 +19,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, BinaryIO
 
-from evidence_collector.application.artifact_check import is_artifact_error, recorded_digests
+from evidence_collector.application.artifact_check import recorded_digests
 from evidence_collector.application.bundle_file import BundleFile
 from evidence_collector.application.secret_exposure import reason_to_leave_out
+from evidence_collector.collectors.local import LocalArtifactCollector
 from evidence_collector.domain.models import NormalizedEvidence
 from evidence_collector.exporters._atomic import write_atomic
 from evidence_collector.parsers._common import read_artifact
@@ -73,10 +74,7 @@ def write_pack(output: Path, release: Release, include: Collection[str] = ()) ->
     A raw file that can quote a secret goes in only when ``include`` has its path.
     """
     bundle = release.source.bundle
-    # A file that has records and an error of the collector is one that it read in part.
-    read_in_part = {
-        error.path for error in bundle.collection_errors if not is_artifact_error(error)
-    }
+    collector = LocalArtifactCollector(bundle.release)
     root = os.path.abspath(release.artifact_root)
     raw_paths = {recorded: Path(root, recorded) for recorded in release.raw_files}
     reports = [release.bundle_path.with_name(name) for name in release.reports]
@@ -91,10 +89,9 @@ def write_pack(output: Path, release: Release, include: Collection[str] = ()) ->
                 archive.add(name, content)
             for recorded, path in raw_paths.items():
                 records = release.raw_files[recorded]
-                content = _read_collected(path, records)
-                reason = reason_to_leave_out(
-                    records, content, path, read_in_part=recorded in read_in_part
-                )
+                found = collector.collect_file(path)
+                content = _read_collected(path, [*records, *found.evidence])
+                reason = reason_to_leave_out(records, found, content, path)
                 if reason and recorded not in include:
                     size, sha256 = len(content), _sha256(content)
                     notes["left_out"].append(

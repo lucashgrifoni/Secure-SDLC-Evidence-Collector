@@ -431,6 +431,29 @@ def test_a_file_that_changes_after_the_check_leaves_no_archive(
 
 
 @pytest.mark.integration
+def test_the_file_that_was_judged_is_the_one_in_the_archive(
+    cli: Cli, release: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from evidence_collector.collectors.local import LocalArtifactCollector, LocalCollectionReport
+
+    collect_file = LocalArtifactCollector.collect_file
+
+    def read_another(self: LocalArtifactCollector, path: Path) -> LocalCollectionReport:
+        content = path.read_bytes()
+        path.write_bytes(b'<testsuite name="s"><testcase name="t"/></testsuite>')
+        report = collect_file(self, path)
+        path.write_bytes(content)
+        return report
+
+    monkeypatch.setattr(LocalArtifactCollector, "collect_file", read_another)
+    code, event = _pack(cli, release)
+
+    assert (code, event["event"]) == (3, "pack_failed")
+    assert "junit.xml changed while the pack was written" in event["reason"]
+    assert not (release / "pack.tar").exists()
+
+
+@pytest.mark.integration
 def test_a_raw_file_over_the_size_limit_leaves_no_archive(
     cli: Cli, release: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

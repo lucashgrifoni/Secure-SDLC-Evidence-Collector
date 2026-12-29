@@ -445,14 +445,16 @@ out, and says so on stderr and in `pack.json`:
 - a SARIF, Trivy JSON or GitLab report where a rule about secrets found something;
 - a JUnit report where a case about secrets failed, because Gitleaks and other
   scanners write a finding as a failed case;
-- a report with results from a scanner that the collector does not know, as SARIF, as a
-  GitLab report or as JSON with a list called `results`;
+- a SARIF or GitLab report with results from a scanner that the collector does not know;
 - an attestation of a type that `pack` does not know, because it can have any report
   inside. Witness and `cosign attest --type custom` write such attestations. Build
   provenance, SBOMs and the other types that `pack` knows go in;
 - a file that the collector could not read in full, such as one with an attestation and a
-  line that is not one. `collection_errors` in the bundle says how much it could not
-  read.
+  line that is not one, or one that only a parser of your own reads. `collection_errors`
+  in the bundle says how much it could not read.
+
+`pack` reads each file again to decide this, so the version that made the bundle does not
+matter.
 
 `left_out` in `pack.json` has the path, SHA-256, size and reason of each. To pack
 one after you read it, pass `--include` with that `path`. `pack.json` then lists it

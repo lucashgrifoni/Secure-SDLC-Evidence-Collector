@@ -509,6 +509,12 @@ class LocalArtifactCollector:
         report.exceptions = self._deduplicate_exceptions(report.exceptions, report)
         return report
 
+    def collect_file(self, file_path: Path) -> LocalCollectionReport:
+        """What `collect` gives for one file of an artifacts directory."""
+        report = LocalCollectionReport()
+        self._ingest_artifact(file_path, report)
+        return report
+
     def _deduplicate_exceptions(
         self, exceptions: list[EvidenceException], report: LocalCollectionReport
     ) -> list[EvidenceException]:

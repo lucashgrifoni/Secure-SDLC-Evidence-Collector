@@ -8,12 +8,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from evidence_collector.collectors.local import LocalCollectionReport
 from evidence_collector.domain.enums import EvidenceStatus, EvidenceType
 from evidence_collector.domain.models import NormalizedEvidence
 from evidence_collector.normalizers.engine import is_known_scanner
 from evidence_collector.parsers import garak, gitlab_security, junit, sarif, trivy_json
 from evidence_collector.parsers._common import ParseError, json_object
-from evidence_collector.parsers.osv import looks_like_osv
 
 _SCAN = "it is the report of a secret scan that is not clean, so it can quote a secret"
 _UNKNOWN_SCANNER = "an unknown scanner wrote it and it has results, so it can quote a secret"
@@ -55,24 +55,29 @@ _KNOWN_ATTESTATIONS = (
 
 
 def reason_to_leave_out(
-    records: Sequence[NormalizedEvidence],
+    recorded: Sequence[NormalizedEvidence],
+    found: LocalCollectionReport,
     content: bytes,
     path: Path,
-    *,
-    read_in_part: bool = False,
 ) -> str | None:
-    """Why the raw file of ``records`` can quote a secret, or None when nothing says so.
+    """Why the raw file of ``recorded`` can quote a secret, or None when nothing says so.
 
-    ``content`` is what the file at ``path`` holds, and ``read_in_part`` says that the
-    collector could not read some of it.
+    ``content`` is what the file at ``path`` holds, and ``found`` is what this version
+    reads in it. An older version, or another tool, can have recorded less.
     """
-    for record in records:
+    for record in (*recorded, *found.evidence):
         if reason := _reason_of(record):
             return reason
         if record.source.name == "garak" and not garak.is_garak_report(content, path):
             return _UNKNOWN_SCANNER
-    if read_in_part:
-        return _READ_IN_PART
+    if reason := _reason_of_content(content, path):
+        return reason
+    by_hand = all(record.manual for record in recorded)
+    read_in_full = found.evidence and not found.errors
+    return None if by_hand or read_in_full else _READ_IN_PART
+
+
+def _reason_of_content(content: bytes, path: Path) -> str | None:
     try:
         return _reason_of_report(json_object(content, path))
     except ParseError:
@@ -102,15 +107,9 @@ def _is_an_unknown_attestation(record: NormalizedEvidence) -> bool:
 
 
 def _is_from_an_unknown_scanner(report: dict[str, Any]) -> bool:
-    """Whether a report has results of a scanner that no list of the normalizer has.
-
-    Up to 4.3.6 any JSON with a list called ``results`` was recorded as OSV-Scanner's.
-    """
+    """Whether a GitLab report has results of a scanner that no list of the normalizer has."""
     other_scanner = gitlab_security.scanner_outside_gitlab(report)
-    if other_scanner is not None:
-        return not is_known_scanner(other_scanner)
-    results = report.get("results")
-    return isinstance(results, list) and bool(results) and not looks_like_osv(report)
+    return other_scanner is not None and not is_known_scanner(other_scanner)
 
 
 def _reason_of_report(report: dict[str, Any]) -> str | None:

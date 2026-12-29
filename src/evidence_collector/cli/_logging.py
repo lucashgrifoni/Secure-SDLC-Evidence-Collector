@@ -13,6 +13,8 @@ Keeping a single emission point means a future migration to
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import typer
 
@@ -68,6 +70,22 @@ def configure_logging(verbose: bool) -> None:
     text_handler = logging.StreamHandler()
     text_handler.setFormatter(_TextFormatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
     logging.basicConfig(level=level, handlers=[text_handler])
+
+
+@contextmanager
+def without_collector_warnings() -> Iterator[None]:
+    """For a command that reads files again: `run` or `collect` has warned about them."""
+    readers = [
+        logging.getLogger(f"evidence_collector.{part}")
+        for part in ("collectors", "normalizers", "parsers")
+    ]
+    for reader in readers:
+        reader.setLevel(logging.ERROR)
+    try:
+        yield
+    finally:
+        for reader in readers:
+            reader.setLevel(logging.NOTSET)
 
 
 def emit_event(event: str, **fields: object) -> None:

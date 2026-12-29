@@ -529,6 +529,102 @@ def test_include_takes_only_the_path_of_a_file_in_the_bundle(cli: Cli, tmp_path:
     assert not bundle.with_name("pack.tar").exists()
 
 
+def _known_and(other: dict[str, Any]) -> bytes:
+    """A provenance and this document, on one line each."""
+    provenance = _attested("https://slsa.dev/provenance/v1")["bundle"]
+    return f"{json.dumps(provenance)}\n{json.dumps(other)}\n".encode()
+
+
+def _old(tmp_path: Path, bundle: dict[str, Any]) -> Path:
+    """This bundle in a folder of its own, away from the reports of the run."""
+    path = tmp_path / "old" / "bundle.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(bundle), encoding="utf-8")
+    return path
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("name", "content", "reason"),
+    [
+        ("a.sarif", _sarif({"id": "R1"}, driver="Acme Scan"), _UNKNOWN),
+        (
+            "a.sarif",
+            {
+                "runs": [
+                    *_real("semgrep/semgrep.sarif")["runs"],
+                    *_real("gitleaks/leak.sarif")["runs"],
+                ]
+            },
+            _SCAN,
+        ),
+        ("a.jsonl", _known_and(_attested("https://example.com/scan/v1")["bundle"]), _ATTESTATION),
+        ("a.jsonl", _known_and(_real("gitleaks/leak.sarif")), _IN_PART),
+    ],
+    ids=["scanner", "second run", "second attestation", "line"],
+)
+def test_a_bundle_that_says_less_about_a_file(
+    cli: Cli, tmp_path: Path, name: str, content: dict[str, Any] | bytes, reason: str
+) -> None:
+    """2.5.1 read the first run of a SARIF file. Up to 4.3.0 no error named a line."""
+    path = tmp_path / "artifacts" / name
+    path.parent.mkdir()
+    path.write_bytes(content if isinstance(content, bytes) else json.dumps(content).encode())
+    bundle = json.loads(_release(cli, tmp_path).read_text("utf-8"))
+    first = ("sast_scan", "artifact_attestation")
+    bundle["evidence"] = [e for e in bundle["evidence"] if e["evidence_type"] in first]
+    bundle["evidence"][0].pop("classification", None)
+    bundle.pop("collection_errors", None)
+
+    assert [f["reason"] for f in _pack(cli, _old(tmp_path, bundle))["left_out"]] == [reason]
+
+
+@pytest.mark.integration
+def test_a_report_that_the_bundle_has_as_a_secret_scan_is_left_out(
+    cli: Cli, tmp_path: Path
+) -> None:
+    """Python code can say which type a SARIF report has."""
+    report = tmp_path / "artifacts" / "a.sarif"
+    report.parent.mkdir()
+    report.write_text(json.dumps(_sarif({"id": "R1"})), encoding="utf-8")
+    bundle = json.loads(_release(cli, tmp_path).read_text("utf-8"))
+    bundle["evidence"][0]["evidence_type"] = "secrets_scan"
+
+    assert [f["reason"] for f in _pack(cli, _old(tmp_path, bundle))["left_out"]] == [_SCAN]
+
+
+@pytest.mark.integration
+def test_a_file_that_this_version_does_not_read_is_left_out(cli: Cli, tmp_path: Path) -> None:
+    """Up to 4.3.6 `run` recorded the JSON of Bandit as a clean report of OSV-Scanner."""
+    report = tmp_path / "artifacts" / "a.json"
+    report.parent.mkdir()
+    report.write_text(json.dumps({"results": [{"packages": []}]}), encoding="utf-8")
+    bundle = json.loads(_release(cli, tmp_path).read_text("utf-8"))
+    shutil.copy(_REAL / "bandit" / "bandit.json", report)
+    digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    bundle["evidence"][0]["raw"]["integrity_hash"] = f"sha256:{digest}"
+
+    assert [f["reason"] for f in _pack(cli, _old(tmp_path, bundle))["left_out"]] == [_IN_PART]
+
+
+@pytest.mark.integration
+def test_what_the_run_said_about_a_file_is_not_said_again(
+    cli: Cli, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "artifacts" / "a.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(_attested("https://example.com/scan/v1")["bundle"]))
+    bundle = _release(cli, tmp_path)
+    assert "as a generic attestation" in caplog.text
+    caplog.clear()
+
+    code, _, _ = cli("pack", bundle, "--artifact-root", tmp_path, "-o", tmp_path / "a.tar")
+
+    assert (code, caplog.text) == (0, "")
+    _release(cli, tmp_path)
+    assert "as a generic attestation" in caplog.text
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("evidence_type", ["secrets_scan", "generic_attestation"])
 def test_the_statement_of_a_reviewer_is_packed(
