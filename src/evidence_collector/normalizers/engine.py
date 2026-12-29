@@ -672,6 +672,16 @@ def normalize_sbom(
         }
     subject_ref = _shorten(metadata, "subject_ref", subject_ref, _SUBJECT_MAX)
     spec_version = _shorten_version(metadata, parsed.spec_version)
+    listing = f"with {parsed.component_count} components (spec {spec_version})"
+    if parsed.is_another_kind:
+        status = EvidenceStatus.UNKNOWN
+        summary = (
+            f"{parsed.format.upper()} document {listing}. It is a VEX, a CBOM or a "
+            "declaration and lists no software, so it does not count as an SBOM"
+        )
+    else:
+        status = EvidenceStatus.GENERATED
+        summary = f"{parsed.format.upper()} SBOM {listing}"
     return NormalizedEvidence(
         evidence_id=_new_evidence_id(
             "sbom", parsed.artifact.integrity_hash, subject_ref, release.release_id
@@ -681,7 +691,7 @@ def normalize_sbom(
         producer=parsed.format,
         subject_type=SubjectType.ARTIFACT,
         subject_ref=subject_ref,
-        status=EvidenceStatus.GENERATED,
+        status=status,
         confidence=ConfidenceLevel.HIGH,
         release_id=release.release_id,
         commit_sha=release.commit_sha,
@@ -689,10 +699,7 @@ def normalize_sbom(
         raw=_raw_ref(parsed.artifact, artifact_root),
         findings_count={"components": parsed.component_count},
         cve_ids=list(parsed.cve_ids),
-        summary=(
-            f"{parsed.format.upper()} SBOM with {parsed.component_count} components "
-            f"(spec {spec_version})"
-        ),
+        summary=summary,
         metadata=metadata,
     )
 

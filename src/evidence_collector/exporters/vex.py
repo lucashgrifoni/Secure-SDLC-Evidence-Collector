@@ -15,7 +15,8 @@ implied by an :class:`EvidenceBundle`:
   release and clock, the engine recorded it on a control it names as
   ``waived`` (``exception_refs``), and the CVE is reported by evidence of a
   type that control was missing (``missing_required_evidence_types``), i.e.
-  the evidence the waiver compensates for. Any other exception, including
+  the evidence the waiver compensates for. An SBOM is not such evidence: it
+  lists software, and no scan found its CVEs. Any other exception, including
   an in-force one on an unrelated or met control, leaves the CVE exactly
   as it would be without waivers.
 
@@ -51,7 +52,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from evidence_collector import __version__
 from evidence_collector.domain.digest import bundle_sha256
-from evidence_collector.domain.enums import ControlEvaluationStatus
+from evidence_collector.domain.enums import ControlEvaluationStatus, EvidenceType
 from evidence_collector.domain.models import (
     EvidenceBundle,
     EvidenceException,
@@ -207,7 +208,8 @@ def _waivers_by_cve(bundle: EvidenceBundle, now: datetime) -> dict[str, Evidence
     * the CVE is reported by evidence whose type is among that control's
       ``missing_required_evidence_types``, the evidence the waiver stands in
       for. A control waived for a missing SBOM says nothing about CVEs from
-      a passing SCA scan, and a rollback waiver says nothing about any CVE.
+      a passing SCA scan or from a VEX in the place of the SBOM, and a
+      rollback waiver says nothing about any CVE.
 
     The first match in bundle order (evaluations, then ``exception_refs``,
     then evidence) wins, which keeps the result deterministic.
@@ -223,7 +225,7 @@ def _waivers_by_cve(bundle: EvidenceBundle, now: datetime) -> dict[str, Evidence
     for evaluation in bundle.control_evaluations:
         if evaluation.evaluation_status != ControlEvaluationStatus.WAIVED:
             continue
-        waived_types = set(evaluation.missing_required_evidence_types)
+        waived_types = set(evaluation.missing_required_evidence_types) - {EvidenceType.SBOM}
         for ref in evaluation.exception_refs:
             exc = in_force.get(ref)
             if exc is None or exc.control_id != evaluation.control_id:

@@ -726,9 +726,11 @@ class LocalArtifactCollector:
                 return
             if _looks_like_sbom(file_path):
                 parsed_sbom = parse_sbom(file_path)
-                report.evidence.append(
-                    normalize_sbom(parsed_sbom, self._release, artifact_root=self._artifact_root)
-                )
+                sbom = normalize_sbom(parsed_sbom, self._release, artifact_root=self._artifact_root)
+                if parsed_sbom.is_another_kind:
+                    shown = relative_to_root(file_path, self._artifact_root)
+                    logger.warning("%s: %s", shown, sbom.summary)
+                report.evidence.append(sbom)
                 return
             # OSV detection must come after SBOM detection so we do not
             # mis-classify a CycloneDX with an embedded ``vulnerabilities``

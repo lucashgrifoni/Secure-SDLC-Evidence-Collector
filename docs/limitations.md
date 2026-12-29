@@ -123,6 +123,14 @@ The collector checks **presence**, not correctness.
   a classic dependency SBOM stays byte-identical to pre-1.7 bundles.
   These are presence/count signals, not a validation of the ML, crypto,
   or attestation content.
+- CycloneDX writes a VEX, a CBOM and a declaration of conformance in the
+  format of an SBOM, and SPDX 3 a VEX. From 4.4.0 such a file is not an SBOM
+  when it lists no software: its `sbom` record has the status `unknown`,
+  which satisfies no control, and the log names the file. `enrich` and `vex`
+  still read its CVEs. A VEX that lists the affected components, or a CBOM
+  that lists libraries, looks like an SBOM, and counts as one. So does an SBOM
+  with no components, which is what a tool writes for a project with no
+  dependencies.
 - SPDX 3.0.x JSON-LD documents (a `@context` + `@graph` of typed
   elements, rather than the 2.x `packages[]` shape) are detected and
   ingested; their AI / Dataset / Security profile element counts surface
@@ -784,11 +792,11 @@ The collector skips a file over 25 MB, so it is not in the archive either.
   when CISA KEV lists it). Examples: a waiver of `ORG-REL-ROLLBACK` never
   touches a CVE; a waiver listed on a `met` control waived nothing; a
   control waived for a missing SBOM does not cover CVEs from a passing SCA
-  scan. An applied waiver keeps its precedence over KEV and over CycloneDX
-  inline analysis. Its text is the `impact_statement`, with no
-  `justification`, because accepting a risk says nothing about where the code
-  is. There is no per-CVE waiver field: waiving one CVE means
-  waiving the control its evidence feeds, for the whole release.
+  scan, or from a VEX in `--artifacts-dir`. An applied waiver keeps its
+  precedence over KEV and over CycloneDX inline analysis. Its text is the
+  `impact_statement`, with no `justification`, because accepting a risk says
+  nothing about where the code is. There is no per-CVE waiver field: waiving
+  one CVE means waiving the control its evidence feeds, for the whole release.
 - The output is reproducible. The clock is the bundle's `generated_at`,
   used for both `timestamp` and waiver validity, so a waiver that expired
   after the bundle was generated still counts, matching the verdict the

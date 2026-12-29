@@ -257,6 +257,39 @@ def test_build_openvex_marks_waived_cves_as_not_affected() -> None:
     assert "justification" not in statement
 
 
+@pytest.mark.parametrize(
+    ("missing", "expected"),
+    [
+        ([EvidenceType.SBOM], STATUS_UNDER_INVESTIGATION),
+        ([EvidenceType.SBOM, EvidenceType.SCA_SCAN], STATUS_NOT_AFFECTED),
+    ],
+    ids=["no-sbom", "no-sbom-and-a-failed-scan"],
+)
+def test_a_waiver_for_a_missing_sbom_waives_no_cve(
+    missing: list[EvidenceType], expected: str
+) -> None:
+    """A VEX in the place of the SBOM lists CVEs, and the waiver is about the SBOM."""
+    now = datetime(2026, 5, 18, tzinfo=UTC)
+    records = [
+        _evidence(
+            ["CVE-2024-3333"],
+            evidence_id=evidence_type.value,
+            evidence_type=evidence_type,
+            status=EvidenceStatus.UNKNOWN,
+        )
+        for evidence_type in missing
+    ]
+    waived = _evaluation(
+        "SSDF-PW.4",
+        ControlEvaluationStatus.WAIVED,
+        exception_refs=["EX-001"],
+        missing_required=missing,
+    )
+    bundle = _bundle(records, exceptions=[_waiver(now)], evaluations=[waived])
+    (statement,) = build_openvex(bundle, now=now)["statements"]
+    assert statement["status"] == expected
+
+
 def test_build_openvex_is_deterministic_for_same_inputs() -> None:
     bundle = _bundle([_evidence(["CVE-2024-4444", "CVE-2024-5555"])])
     fixed_now = datetime(2026, 5, 18, 12, tzinfo=UTC)

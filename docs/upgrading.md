@@ -238,6 +238,22 @@ control.
   KEV catalog. `vex` does not take the `analysis` that the SBOM has for a CVE, which it does
   take when the SBOM is a file.
 
+### A VEX or a CBOM is not an SBOM
+
+CycloneDX writes a VEX, a CBOM and a declaration of conformance in the format of an SBOM,
+and SPDX 3 a VEX. Such a file counted as the SBOM of the release even when it listed no
+software. It no longer does:
+
+- A release with such a file and no SBOM goes from `ready` to `not_ready`, exit `2`, in the
+  default catalog. The log names the file. Add the SBOM of the release next to it.
+- The record is still an `sbom` with the same id. Its `status` is `unknown`, where it was
+  `generated`, and its `summary` gives the reason, so a bundle with such a file has another
+  structural digest.
+- A VEX that lists the affected components, a CBOM that lists libraries and an SBOM with no
+  components count as before.
+- `enrich` and `vex` read the CVEs of the file as before. A waiver for the missing SBOM does
+  not turn them into `not_affected`.
+
 ## 4.3.6
 
 ### YAML inputs

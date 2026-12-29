@@ -65,6 +65,8 @@ class ParsedSbom:
     spdx_ai_package_count: int = 0
     spdx_dataset_count: int = 0
     spdx_security_assessment_count: int = 0
+    # A VEX, a CBOM or a declaration. It has the format of an SBOM and lists no software.
+    is_another_kind: bool = False
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -105,7 +107,7 @@ def is_another_kind_of_bom(data: dict[str, Any]) -> bool:
     """True for a VEX, a CBOM or a CycloneDX declaration that lists no software.
 
     CycloneDX and SPDX 3 write these and an SBOM in one format, and in-toto gives all of
-    them one predicate type.
+    them one predicate type. SPDX 2 has none of them.
     """
     if is_spdx3(data):
         elements = _spdx3_elements(data)
@@ -114,6 +116,8 @@ def is_another_kind_of_bom(data: dict[str, Any]) -> bool:
             for element in elements
         )
         has_other = _spdx3_profile_counts(elements).security_assessment_count > 0
+    elif not _is_cyclonedx(data):
+        return False
     else:
         types = [component.get("type") for component in _cyclonedx_components(data)]
         has_software = bool(data.get("services")) or any(
@@ -757,5 +761,6 @@ def describe_sbom(artifact: ParsedArtifact, data: dict[str, Any]) -> ParsedSbom:
         spdx_ai_package_count=profile_counts.ai_package_count,
         spdx_dataset_count=profile_counts.dataset_count,
         spdx_security_assessment_count=profile_counts.security_assessment_count,
+        is_another_kind=is_another_kind_of_bom(data),
         raw=data,
     )
