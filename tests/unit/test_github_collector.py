@@ -17,6 +17,7 @@ def _mock_transport(handler) -> httpx.MockTransport:
 
 
 Answer = Callable[[httpx.Request], httpx.Response]
+_SIGNED_IN = {"Authorization": "Bearer t"}
 
 
 def _all_can_write_but(*logins: str) -> Answer:
@@ -90,10 +91,11 @@ def test_collect_pull_request(sample_release) -> None:
     client = httpx.Client(
         base_url="https://api.github.com",
         transport=_mock_transport(handler),
+        headers=_SIGNED_IN,
     )
     try:
         collector = GitHubCollector(
-            config=GitHubCollectorConfig(repository="acme/payments-api", token="t"),
+            config=GitHubCollectorConfig(repository="acme/payments-api", token=None),
             release=sample_release,
             client=client,
         )
@@ -276,7 +278,7 @@ def _collect(
     commits_pages: list[list[dict[str, object]]] | None = None,
     *,
     write_access: Answer | None = None,
-    token: str | None = "t",
+    headers: dict[str, str] = _SIGNED_IN,
 ):
     commit_pages = commits_pages or [[_commit("2026-04-10T12:00:00Z")]]
 
@@ -292,10 +294,10 @@ def _collect(
             return (write_access or _all_can_write_but())(request)
         return httpx.Response(404, json={"message": "not found"})
 
-    client = httpx.Client(base_url=_API, transport=_mock_transport(handler))
+    client = httpx.Client(base_url=_API, transport=_mock_transport(handler), headers=headers)
     try:
         collector = GitHubCollector(
-            config=GitHubCollectorConfig(repository="acme/payments-api", token=token),
+            config=GitHubCollectorConfig(repository="acme/payments-api"),
             release=sample_release,
             client=client,
         )
@@ -324,10 +326,10 @@ def test_pr_merged_as_the_release_commit_is_recorded_as_bound(sample_release) ->
             return _all_can_write_but()(request)
         return httpx.Response(404, json={"message": "not found"})
 
-    client = httpx.Client(base_url=_API, transport=_mock_transport(handler))
+    client = httpx.Client(base_url=_API, transport=_mock_transport(handler), headers=_SIGNED_IN)
     try:
         evidence = GitHubCollector(
-            config=GitHubCollectorConfig(repository="acme/payments-api", token="t"),
+            config=GitHubCollectorConfig(repository="acme/payments-api"),
             release=sample_release,
             client=client,
         ).collect_pull_request(200)
@@ -678,7 +680,7 @@ def test_an_answer_that_does_not_say_who_can_write_leaves_the_review_unknown(
 def test_without_a_token_the_review_is_unknown_and_nobody_is_asked(
     sample_release, caplog: pytest.LogCaptureFixture
 ) -> None:
-    evidence = _collect(sample_release, [[_BOB]], write_access=_nobody_is_asked, token=None)
+    evidence = _collect(sample_release, [[_BOB]], write_access=_nobody_is_asked, headers={})
 
     assert evidence.status == EvidenceStatus.UNKNOWN
     assert evidence.metadata["unverified_approvals"] == 1
@@ -686,13 +688,13 @@ def test_without_a_token_the_review_is_unknown_and_nobody_is_asked(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("token", ["t", None])
+@pytest.mark.parametrize("headers", [_SIGNED_IN, {}])
 def test_a_pull_request_with_no_approval_on_the_head_asks_nothing(
-    sample_release, token: str | None
+    sample_release, headers: dict[str, str]
 ) -> None:
     stale = _review("bob", "APPROVED", _OLD, "2026-04-10T12:30:00Z")
-    missing = _collect(sample_release, [[]], write_access=_nobody_is_asked, token=token)
-    failed = _collect(sample_release, [[stale]], write_access=_nobody_is_asked, token=token)
+    missing = _collect(sample_release, [[]], write_access=_nobody_is_asked, headers=headers)
+    failed = _collect(sample_release, [[stale]], write_access=_nobody_is_asked, headers=headers)
 
     assert (missing.status, failed.status) == (EvidenceStatus.MISSING, EvidenceStatus.FAILED)
     assert not _LEFT_OUT & (missing.metadata.keys() | failed.metadata.keys())
@@ -726,8 +728,10 @@ def test_the_question_goes_to_the_graphql_api_of_the_same_server(
         reviews = request.url.path.endswith("/reviews")
         return httpx.Response(200, json=[_BOB] if reviews else _pr_payload())
 
-    with httpx.Client(base_url=api_base, transport=_mock_transport(handler)) as client:
-        config = GitHubCollectorConfig("acme/payments-api", token="t")
+    with httpx.Client(
+        base_url=api_base, transport=_mock_transport(handler), headers=_SIGNED_IN
+    ) as client:
+        config = GitHubCollectorConfig("acme/payments-api")
         evidence = GitHubCollector(config, sample_release, client=client).collect_pull_request(200)
 
     assert evidence.status == EvidenceStatus.PASSED

@@ -84,7 +84,6 @@ class GitHubCollector:
     ) -> None:
         self._config = config
         self._release = release
-        self._token = checked_token("GITHUB_TOKEN", config.token)
         self._owned_client = client is None
         self._client = client or api_client(config.api_base, self._default_headers())
 
@@ -94,8 +93,8 @@ class GitHubCollector:
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": self._config.user_agent,
         }
-        if self._token:
-            headers["Authorization"] = f"Bearer {self._token}"
+        if token := checked_token("GITHUB_TOKEN", self._config.token):
+            headers["Authorization"] = f"Bearer {token}"
         return headers
 
     def close(self) -> None:
@@ -182,7 +181,7 @@ class GitHubCollector:
         unknown = dict.fromkeys(approvals)
         if not approvals:
             return unknown, ""
-        if not self._token:
+        if "Authorization" not in self._client.headers:
             return unknown, "GITHUB_TOKEN is not set"
         # GitHub Enterprise Server has it at /api/graphql, next to the REST API at /api/v3.
         address = self._client.base_url.join("../graphql")
